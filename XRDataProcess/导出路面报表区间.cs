@@ -319,7 +319,7 @@ namespace XRDataProcess
                     break;
                 case 13:
                     {
-                        int[] tmpidx = { 0 };
+                        int[] tmpidx = { 0, 1 };
                         showidxs = new int[tmpidx.Length];
                         Array.Copy(tmpidx, showidxs, tmpidx.Length);
                     }
@@ -382,6 +382,10 @@ namespace XRDataProcess
 
                                     }
                                 }
+                                if (ExcelType == 13)
+                                {
+                                    cbox.Text = idx == 0 ? "车辙数据0.1米导出" : "空间定位数据";
+                                }
                                 if (ExcelType == 14)
                                 {
                                     if (idx == 0)
@@ -400,7 +404,7 @@ namespace XRDataProcess
                                 {
                                     if(ExcelType == 13)
                                     {
-                                        cbox.Visible = false;
+                                        cbox.Visible = idx == 1;
                                     }
                                    
                                     else if (ExcelType == 12)

@@ -47,8 +47,8 @@ namespace HNRoadFormatConverter
         private string Chktxt_Path { get; set; }
 
 
-        private bool dataFrom2D = true;
-        public Form1(string source)
+
+        public Form1()
         {
             InitializeComponent();
             AddUI();
@@ -56,7 +56,7 @@ namespace HNRoadFormatConverter
             // HandelMap();
             _Projects = new List<ProjectInfo>();
 
-            setFromType(source);
+            this.Text = "国检转换软件";
 
 
             Bar1process = new Progress<int>(value =>
@@ -79,35 +79,6 @@ namespace HNRoadFormatConverter
         }
 
         private static Progress<int> Bar1process;
-
-        private void setFromType(string source)
-        {
-            this.Text = $"主窗口 - 来源：{source ?? "未选择"}";
-            if (source.Contains("二三维内业数据处理软件"))
-            {
-                dataFrom2D = false;
-            }
-            else
-            {
-                dataFrom2D = true;
-
-            }
-            //if (dataFrom2D)
-            //{
-            //    ribbonPage1.Groups.RemoveAt(1);
-            //}
-            //else
-            //{
-            //    ribbonPage1.Groups.RemoveAt(0);
-            //}
-
-            // 方法1：用两个页（最清晰）
-            ribbonPageGroup1.Enabled = dataFrom2D;
-            ribbonPageGroup9.Enabled = !dataFrom2D;
-
-
-        }
-        //
 
         string userSettingsPath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -156,7 +127,7 @@ namespace HNRoadFormatConverter
             RepositoryItemComboBox repositoryItemComboBox = barEditItem1.Edit as RepositoryItemComboBox;
             repositoryItemComboBox.Items.Clear();
             // 向 RepositoryItemComboBox 添加子项
-            repositoryItemComboBox.Items.Add("等级公路5210与农村路5211标准模板导出_2025年");
+            repositoryItemComboBox.Items.Add("公路路面技术状况自动化检测规程");
             repositoryItemComboBox.Items.Add("农养国省道路况检测数据提交格式_2026年");
             repositoryItemComboBox.Items.Add("河南省单位一农村路定制");
             repositoryItemComboBox.Items.Add("河北省单位定制");
@@ -196,7 +167,7 @@ namespace HNRoadFormatConverter
         private List<ProjectInfo> _Projects;
         private void barLoad_ItemClick(object sender, DevExpress.XtraBars.ItemClickEventArgs e)
         {
-            getProject(false);
+            getProject();
 
         }
         /// <summary>
@@ -276,7 +247,7 @@ namespace HNRoadFormatConverter
         }
 
 
-        private CityModelItem currentStandard = CityModelItem.等级公路5210与农村路5211标准模板导出_2025年;
+        private CityModelItem currentStandard = CityModelItem.公路路面技术状况自动化检测规程;
         private async void barButtonItem1_ItemClick(object sender, DevExpress.XtraBars.ItemClickEventArgs e)
         {
             handelCsvFiles.Clear();
@@ -617,7 +588,7 @@ namespace HNRoadFormatConverter
      .ToArray(); ;
             switch (currentStandard)
             {
-                case CityModelItem.等级公路5210与农村路5211标准模板导出_2025年:
+                case CityModelItem.公路路面技术状况自动化检测规程:
                     break;
                 case CityModelItem.河北省单位定制:
                     //lbi加有效列
@@ -2834,13 +2805,31 @@ namespace HNRoadFormatConverter
 
         private void barButtonItem18_ItemClick(object sender, ItemClickEventArgs e)
         {
-            currentStandard = (CityModelItem)Enum.Parse(typeof(CityModelItem), barEditItem1.EditValue.ToString());
+
+            CityModelItem selectedStandard;
+            string standardText = Convert.ToString(barEditItem1.EditValue);
+
+            if (string.IsNullOrWhiteSpace(standardText)
+                || !Enum.TryParse(standardText, false, out selectedStandard)
+                || !Enum.IsDefined(typeof(CityModelItem), selectedStandard))
+            {
+                MessageBox.Show(
+                    "尚未选择有效的导出标准，请先在顶部“选择标准”中选择一个标准。",
+                    "请选择导出标准",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            currentStandard = selectedStandard;
+
+           // currentStandard = (CityModelItem)Enum.Parse(typeof(CityModelItem), barEditItem1.EditValue.ToString());
             string helpfile = "";
             switch (currentStandard)
             {
-                case CityModelItem.等级公路5210与农村路5211标准模板导出_2025年:
+                case CityModelItem.公路路面技术状况自动化检测规程:
 
-                    helpfile = System.Windows.Forms.Application.StartupPath + "\\规范2025\\2025年度农村公路技术状况检测评定数据报送工作.pdf";
+                    helpfile = System.Windows.Forms.Application.StartupPath + "\\规范2026\\JTGT 5212-2026《公路路面技术状况自动化检测规程》.pdf";
 
                     break;
                 case CityModelItem.交通部2024规范:
@@ -3032,394 +3021,7 @@ namespace HNRoadFormatConverter
 
 
 
-        // C#
-
-        /// <summary>
-        /// 图片处理按钮的点击事件处理程序。
-        /// 这个方法负责UI交互和启动后台任务，它本身不执行任何耗时操作。
-        /// </summary>
-        private async void barButtonItem22_ItemClick(object sender, DevExpress.XtraBars.ItemClickEventArgs e)
-        {
-            // --- 1. 准备阶段：加载数据和获取用户输入 ---
-
-            // 加载项目数据（这部分逻辑与你原来的一样）
-            string userSelectPath = InputGjProjects();
-            if (GjProjects.Count <= 0)
-            {
-                MessageBox.Show(this, "请先导入国检结果数据！", "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            foreach (var item in GjProjects)
-            {
-                item.InitRoadPictureFileList();
-            }
-            // 将所有需要处理的图片路径收集到一个列表中
-            List<string> allImagePaths = GjProjects.SelectMany(p => p.RoadPictures).ToList();
-            int totalImageCount = allImagePaths.Count;
-            if (totalImageCount == 0)
-            {
-                MessageBox.Show(this, "在项目中未找到任何图片。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            // 获取用户设置的目标尺寸
-            (int originalWidth, int originalHeight) = GjProjects.First().GetPcitureSize();
-            using (var form = new ChangeRoadPictureSizeForm(originalWidth, originalHeight) { StartPosition = FormStartPosition.CenterParent })
-            {
-                if (form.ShowDialog(this) != DialogResult.OK)
-                    return;
-
-                (int targetWidth, int targetHeight) = form.getUserSize();
-
-                // --- 2. 确认阶段：向用户展示信息并请求确认 ---
-
-                var confirmResult = MessageBox.Show(this,
-                    $"即将开始处理图片，目标尺寸: {targetWidth}x{targetHeight}。\n" +
-                    $"共需处理 {totalImageCount} 张图片。\n\n" +
-                    "请注意：此操作将直接修改原始图片，建议提前备份！\n\n是否继续？",
-                    "操作确认",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question);
-
-                if (confirmResult != DialogResult.Yes)
-                    return;
-
-                // --- 3. 执行阶段：设置UI并调用后台核心任务 ---
-
-                // 禁用按钮，防止重复点击
-                barButtonItem22.Enabled = false;
-
-                // 初始化进度条和标签
-                progressBar1.Maximum = totalImageCount;
-                progressBar1.Value = 0;
-                label2.Text = $"0% (0 / {totalImageCount})";
-
-                // 创建一个 Progress 对象，用于从后台线程安全地更新UI
-                // 每次后台报告 "1" (表示完成一张图片)，这里的委托就会在UI线程上执行
-                var progressReporter = new Progress<int>(processedCount =>
-                {
-                    progressBar1.Value = processedCount;
-                    double percentage = (double)processedCount / totalImageCount * 100;
-                    label2.Text = $"{percentage:F1}% ({processedCount} / {totalImageCount})";
-                });
-
-                // 存储处理过程中发生的错误
-                ConcurrentBag<string> errorLog = new ConcurrentBag<string>();
-
-                try
-                {
-                    // **核心步骤**: 调用并等待后台任务完成
-                    // 所有耗时操作都在这个方法里，UI线程在这里被释放，界面保持流畅
-                    await ProcessImagesInBackgroundAsync(allImagePaths, targetWidth, targetHeight, progressReporter, errorLog);
-
-                    // --- 4. 完成阶段：处理结果 ---
-                    progressBar1.Value = totalImageCount; // 确保进度条达到100%
-                    label2.Text = $"100% ({totalImageCount} / {totalImageCount})";
-
-                    // 根据是否有错误日志，显示不同的提示信息
-                    if (errorLog.IsEmpty)
-                    {
-                        MessageBox.Show(this, "所有图片尺寸已成功调整！", "处理完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
-                    else
-                    {
-                        string logPath = Path.Combine(userSelectPath, "RoadImgHandel_error_log.txt");
-                        try
-                        {
-                            File.WriteAllLines(logPath, errorLog);
-                            MessageBox.Show(this, $"图片处理完成，但有 {errorLog.Count} 个错误发生。\n详情请查看日志文件：\n{logPath}", "部分成功", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        }
-                        catch (Exception ex)
-                        {
-                            MessageBox.Show(this, $"图片处理完成，但写入错误日志失败: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // 捕获意料之外的全局异常
-                    MessageBox.Show(this, $"处理过程中发生严重错误: {ex.Message}", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-                finally
-                {
-                    // 无论成功与否，最后都要恢复按钮可用状态
-                    barButtonItem22.Enabled = true;
-                }
-            }
-        }
-
-
-
-        // C#
-        /// <summary>
-        /// 在后台并发处理所有图片的核心方法。
-        /// 这个版本使用了 SemaphoreSlim 和 Task.WhenAll，以兼容旧版 .NET Framework。
-        /// 它与 Parallel.ForEachAsync 的效果相同：并发执行任务，同时限制并发数量。
-        /// </summary>
-        /// <param name="imagePaths">所有待处理图片的完整路径列表。</param>
-        /// <param name="targetWidth">目标宽度。</param>
-        /// <param name="targetHeight">目标高度。</param>
-        /// <param name="progress">用于向UI线程报告进度的IProgress对象。</param>
-        /// <param name="errorLog">用于记录错误的线程安全的集合。</param>
-        //private async Task ProcessImagesInBackgroundAsync(List<string> imagePaths, int targetWidth, int targetHeight, IProgress<int> progress, ConcurrentBag<string> errorLog)
-        //{
-        //    // 获取JPEG编码器，用于设置保存质量
-        //    ImageCodecInfo jpegCodec = ImageCodecInfo.GetImageEncoders().FirstOrDefault(codec => codec.MimeType == "image/jpeg");
-        //    if (jpegCodec == null)
-        //    {
-        //        errorLog.Add("系统错误：未能找到JPEG图片编码器。");
-        //        return;
-        //    }
-
-        //    // 设置图片保存质量 (90L 表示 90% 的质量)
-        //    using (EncoderParameters encoderParams = new EncoderParameters(1))
-        //    {
-        //        encoderParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 90L);
-
-        //        int processedCount = 0; // 已处理的图片计数器
-
-        //        // 1. 创建一个 SemaphoreSlim 对象来控制并发数量。
-        //        // 初始值为CPU核心数，意味着最多允许N个任务同时运行，N=CPU核心数。
-        //        var semaphore = new SemaphoreSlim(Environment.ProcessorCount);
-
-        //        // 2. 创建一个任务列表，用于存放所有图片的处理任务
-        //        List<Task> tasks = new List<Task>();
-
-        //        // 3. 遍历所有图片路径，为每张图片创建一个处理任务
-        //        foreach (var imagePath in imagePaths)
-        //        {
-        //            // a. 异步等待一个信号量"名额"。如果当前正在运行的任务已达上限，代码会在这里暂停，直到有任务完成并释放名额。
-        //            await semaphore.WaitAsync();
-
-        //            // b. 启动一个新的任务来处理图片。
-        //            // Task.Run 确保图片处理的全部逻辑都在后台线程池中执行。
-        //            tasks.Add(Task.Run(async () =>
-        //            {
-
-
-        //                try
-        //                {
-        //                    // 提前检查文件存在
-        //                    if (!File.Exists(imagePath))
-        //                    {
-        //                        errorLog.Add($"文件不存在: {imagePath}");
-        //                        return;
-        //                    }
-
-        //                    // LoadAsync 使用 Stream
-        //                    using var stream = new FileStream(imagePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        //                    using (var image = await SixLabors.ImageSharp.Image.LoadAsync(stream))
-        //                    {
-        //                        if (image.Width == targetWidth && image.Height == targetHeight)
-        //                        {
-        //                            return; // 尺寸符合，跳过处理
-        //                        }
-
-        //                        image.Mutate(x => x.Resize(new ResizeOptions
-        //                        {
-        //                            Size = new SixLabors.ImageSharp.Size(targetWidth, targetHeight),
-        //                            Mode = ResizeMode.Stretch,
-        //                            Sampler = KnownResamplers.Bicubic
-        //                        }));
-
-        //                        string tempFilePath = imagePath + ".tmp";
-        //                        // SaveAsync 使用 Stream
-        //                        using var outputStream = new FileStream(tempFilePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        //                        await image.SaveAsync(outputStream, new JpegEncoder { Quality = 90 });
-
-        //                        // 确保 image 和 stream 已释放
-        //                        outputStream.Close(); // 显式关闭输出流
-        //                        stream.Close(); // 显式关闭输入流
-
-        //                        // 删除原始文件并替换
-        //                        try
-        //                        {
-        //                            File.Delete(imagePath);
-        //                            File.Move(tempFilePath, imagePath);
-        //                        }
-        //                        catch (IOException ioEx)
-        //                        {
-        //                            errorLog.Add($"文件操作失败: {imagePath} | 错误: {ioEx.Message}");
-        //                        }
-        //                    }
-        //                }
-        //                catch (Exception ex)
-        //                {
-        //                    errorLog.Add($"处理失败: {imagePath} | 错误: {ex.Message}");
-        //                }
-        //                finally
-        //                {
-        //                    // c. 关键步骤！无论成功还是失败，都必须在 finally 块中释放信号量名额，
-        //                    // 以便等待中的其他任务可以开始执行。
-        //                    semaphore.Release();
-
-        //                    // 更新进度 (与之前相同)
-        //                    int currentCount = Interlocked.Increment(ref processedCount);
-        //                    progress.Report(currentCount);
-        //                }
-
-        //            }));
-        //        }
-
-        //        // 4. 等待所有已启动的任务全部完成
-        //        await Task.WhenAll(tasks);
-        //    }
-        //}
-
-
-        /// <summary>
-        /// 在后台并发处理所有图片的核心方法。
-        /// 使用 SemaphoreSlim 和 Task.WhenAll，兼容 .NET Framework 4.8。
-        /// 功能：检查图片尺寸，如果不符合目标宽高，则缩放并以 JPEG 质量 90 保存。
-        /// </summary>
-        /// <param name="imagePaths">所有待处理图片的完整路径列表。</param>
-        /// <param name="targetWidth">目标宽度。</param>
-        /// <param name="targetHeight">目标高度。</param>
-        /// <param name="progress">用于向 UI 线程报告进度的 IProgress 对象。</param>
-        /// <param name="errorLog">用于记录错误的线程安全集合。</param>
-        private async Task ProcessImagesInBackgroundAsync(
-            List<string> imagePaths,
-            int targetWidth,
-            int targetHeight,
-            IProgress<int> progress,
-            ConcurrentBag<string> errorLog)
-        {
-            if (imagePaths == null || imagePaths.Count == 0)
-            {
-                return;
-            }
-
-            ImageCodecInfo jpegCodec = ImageCodecInfo.GetImageEncoders()
-                .FirstOrDefault(codec => codec.MimeType == "image/jpeg");
-
-            if (jpegCodec == null)
-            {
-                errorLog.Add("系统错误：未能找到 JPEG 图片编码器。");
-                return;
-            }
-
-            int processedCount = 0;
-
-            // 不建议直接使用 Environment.ProcessorCount。
-            // 图片处理同时涉及 CPU + 磁盘 IO，尤其客户电脑如果是机械硬盘，并发太高反而更慢。
-            int maxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 4));
-
-            using (SemaphoreSlim semaphore = new SemaphoreSlim(maxDegreeOfParallelism))
-            {
-                List<Task> tasks = new List<Task>();
-
-                foreach (string imagePath in imagePaths)
-                {
-                    await semaphore.WaitAsync();
-
-                    Task task = Task.Run(() =>
-                    {
-                        string tempFilePath = null;
-
-                        try
-                        {
-                            if (string.IsNullOrWhiteSpace(imagePath))
-                            {
-                                errorLog.Add("图片路径为空。");
-                                return;
-                            }
-
-                            if (!File.Exists(imagePath))
-                            {
-                                errorLog.Add("文件不存在: " + imagePath);
-                                return;
-                            }
-
-                            tempFilePath = imagePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-
-                            using (FileStream inputStream = new FileStream(
-                                imagePath,
-                                FileMode.Open,
-                                FileAccess.Read,
-                                FileShare.Read))
-                            using (Image sourceImage = Image.FromStream(inputStream, true, false))
-                            {
-                                if (sourceImage.Width == targetWidth && sourceImage.Height == targetHeight)
-                                {
-                                    return;
-                                }
-
-                                using (Bitmap destBitmap = new Bitmap(targetWidth, targetHeight, PixelFormat.Format24bppRgb))
-                                {
-                                    destBitmap.SetResolution(sourceImage.HorizontalResolution, sourceImage.VerticalResolution);
-
-                                    using (Graphics graphics = Graphics.FromImage(destBitmap))
-                                    {
-                                        graphics.Clear(Color.White);
-
-                                        graphics.CompositingQuality = CompositingQuality.HighQuality;
-                                        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                                        graphics.SmoothingMode = SmoothingMode.HighQuality;
-                                        graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-                                        graphics.DrawImage(
-                                            sourceImage,
-                                            new Rectangle(0, 0, targetWidth, targetHeight),
-                                            new Rectangle(0, 0, sourceImage.Width, sourceImage.Height),
-                                            GraphicsUnit.Pixel);
-                                    }
-
-                                    using (EncoderParameters encoderParams = new EncoderParameters(1))
-                                    {
-                                        encoderParams.Param[0] = new EncoderParameter(
-                                            System.Drawing.Imaging.Encoder.Quality,
-                                            90L);
-
-                                        destBitmap.Save(tempFilePath, jpegCodec, encoderParams);
-                                    }
-                                }
-                            }
-
-                            // 到这里 sourceImage / inputStream / destBitmap 都已经释放了，可以安全替换原文件
-                            File.Delete(imagePath);
-                            File.Move(tempFilePath, imagePath);
-                            tempFilePath = null;
-                        }
-                        catch (Exception ex)
-                        {
-                            errorLog.Add("处理失败: " + imagePath + " | 错误: " + ex.Message);
-                        }
-                        finally
-                        {
-                            // 如果中途失败，清理临时文件
-                            if (!string.IsNullOrEmpty(tempFilePath))
-                            {
-                                try
-                                {
-                                    if (File.Exists(tempFilePath))
-                                    {
-                                        File.Delete(tempFilePath);
-                                    }
-                                }
-                                catch
-                                {
-                                    // 清理临时文件失败，不影响主流程
-                                }
-                            }
-
-                            semaphore.Release();
-
-                            int currentCount = Interlocked.Increment(ref processedCount);
-
-                            if (progress != null)
-                            {
-                                progress.Report(currentCount);
-                            }
-                        }
-                    });
-
-                    tasks.Add(task);
-                }
-
-                await Task.WhenAll(tasks);
-            }
-        }
-
+        // 路面图片像素修改逻辑已迁移至 Form1.RoadImageProcessing.cs
 
         private void barButtonItem23_ItemClick(object sender, ItemClickEventArgs e)
         {
@@ -3594,8 +3196,8 @@ namespace HNRoadFormatConverter
         /// <summary>
         /// 获得工程信息
         /// </summary>
-        /// <param name="readExcelResult">是否寻找excel结果文件夹</param>
-        private void getProject(bool readExcelResult)
+
+        private void getProject()
         {
             this.treeList2.Nodes.Clear();
             List<DirectoryInfo> projects = new List<DirectoryInfo>();
@@ -3640,7 +3242,7 @@ namespace HNRoadFormatConverter
                 foreach (DirectoryInfo dir in projects)
                 {
 
-                    ProjectInfo proj = new ProjectInfo(readExcelResult, dir.FullName);
+                    ProjectInfo proj = new ProjectInfo(dir.FullName);
                     proj._DataDir = dir;
                     _Projects.Add(proj);
                 }
@@ -3653,225 +3255,6 @@ namespace HNRoadFormatConverter
                     node.SetValue("data", pro._DataDir.Name);
                 }
             }
-        }
-
-        private void barButtonItem24_ItemClick(object sender, ItemClickEventArgs e)
-        {
-            _Projects.Clear();
-            getProject(false);
-        }
-        XRSetting _Setting = XRSetting.GetInstance();
-
-
- 
-
-        private void barButtonItem25_ItemClick(object sender, ItemClickEventArgs e)
-        {
-            progressBar1.Value = 0;
-           // progressBar1.Maximum = 200;  
-            getProject(true);
-            this.treeList2.ClearNodes();
-
-            gjModelSelectForm form = new gjModelSelectForm();
-            //解析数据 
-           
-            if (form.ShowDialog() == DialogResult.OK)
-            {
-                if (_Setting.gjStandardNew == hnEnumTools.CityModelItem.等级公路5210与农村路5211标准模板导出_2025年)
-                {
-                    string cityCode = "";
-                    foreach (var pro in _Projects)
-                    {
-                      
-                        string proName = "";
-
-                        StandardParmType ParmStyle = pro.Standard;
-                        int SelectDrawDis = pro.DrawType; 
-                        _Setting.ParmStyle = ParmStyle;
-                        _Setting.SelectDrawDis = SelectDrawDis;
-                        CreateConventSource_Universality(pro, out proName, ref cityCode, _Setting.gjStandardNew);
-
-
-                        var roadParts = pro.getMiles();
-
-                        var datas = pro.GetAllDisease();
-                        //pro.Analysis23DExcelData(Bar1process);
-
-                        switch (ParmStyle)
-                        {
-                            case StandardParmType.DegreeRoad2018:
-                                { 
-                                    switch (SelectDrawDis)
-                                    {
-                                        case 0: 
-                                            {
-                                              
-                                            
-                                            }
-                                            break;
-                                        case 1:
-                                            {
-                                               
-                                            }
-                                            break;
-                                        default:
-                                            break;
-                                    }
-                                }
-                                break;
-                              
-                            case StandardParmType.RuralRoadlowLevel:
-                                {
-
-                                    switch (SelectDrawDis)
-                                    {
-                                        case 0: 
-                                            {
-                                             }
-                                            break;
-                                        case 1:
-                                            { 
-                                            }
-                                            break;
-                                        default:
-                                            break;
-                                    }
-                                }
-                                break;
-                            case StandardParmType.DegreeRoad2007:
-                                break;
-                            case StandardParmType.CityRoad:
-                                break;
-                            case StandardParmType.RuralRoadBeijing:
-                                break;
-
-                            case StandardParmType.DegreeRoad2001:
-                                break;
-                            case StandardParmType.CityRoadShanghai:
-                                break;
-                            case StandardParmType.RuralRoadLiaoning:
-                                break;
-                            case StandardParmType.RuralRoadGuangxi:
-                                break;
-                            case StandardParmType.RuralRoadChongqing:
-                                break;
-                            case StandardParmType.RuralRoadHunan:
-                                break;
-
-                            default:
-                                break;
-                        }
-                    }
-
-
-
-                }
-                MessageBox.Show("所有通用性文件已输出，请使用《国检转换软件》选择具体【国检标准】\n《国检转换软件》将进行【文件格式转换】【图片规范输出】等操作！");
-            }
-
-
-
-        }
-        Dictionary<string, DirectoryInfo> ConverDic = new Dictionary<string, DirectoryInfo>();
-        /// <summary>
-        /// 创建统一模板目录 写入配置参数
-        /// </summary>
-        /// <param name="pro"></param>
-        /// <param name="RoadName"></param>
-        /// <param name="cityCode"></param>
-        /// <param name="standard"></param>
-        /// <returns></returns>
-        private bool CreateConventSource_Universality(ProjectInfo pro, out string RoadName, ref string cityCode, hnEnumTools.CityModelItem standard)
-        {
-
-            ConverDic.Clear();
-            string dirc = pro._DirectionInt > 0 ? "A" : "B";
-            //检查是否具有县级行政代码 
-
-            if (string.IsNullOrWhiteSpace(cityCode))
-            {
-                if (string.IsNullOrEmpty(pro._RoadCode ))
-                {
-                    MessageBox.Show("请检查" + pro. _RoadName + "道路未设置道路编号!");
-                    RoadName = "";
-                    return false;
-                }
-                ConventGetRoadNumberForm form = new ConventGetRoadNumberForm(pro. _RoadCode);
-                form.ShowDialog();
-                if (form.Ok)
-                {
-                    RoadName = $"{form.Name}{dirc}"; //路线编码+县级行政代码+方向
-                    string tmppath = pro._DataDir.FullName + @"\ProjectInfo.txt";
-                    pro._CityCode = form.CityNum;
-                    cityCode = form.CityNum;
-
-                }
-                else
-                {
-                    RoadName = "";
-                    MessageBox.Show("转换过程必须根据格式赋予项目名称!");
-                    return false;
-                }
-            }
-            else
-            {
-                string temp = pro. _RoadCode.Substring(0, 4);
-                RoadName = $"{temp}{cityCode}{dirc}"; //路线编码+县级行政代码+方向
-            }
-            string timeYeals = pro. _DataDate;
-            string timeHours = pro. _DataTime;
-            string son2PathName = RoadName + "_" + timeHours;
-            string outPath = pro._DataDir.FullName + "\\" + "ConverSource\\";
-            if (Directory.Exists(outPath))
-            {
-                Directory.Delete(outPath, true);
-            }
-            string configFile = outPath + "ConventConfig.txt";
-            outPath += RoadName;
-            Directory.CreateDirectory(outPath);
-            List<string> sonPaths = new List<string>();
-
-            if (standard == hnEnumTools.CityModelItem.等级公路5210与农村路5211标准模板导出_2025年)
-            {
-                sonPaths.Add(string.Join("\\", outPath, "DR"));
-                sonPaths.Add(string.Join("\\", outPath, "Images", timeYeals + timeHours));
-                sonPaths.Add(string.Join("\\", outPath, "IRI"));
-                sonPaths.Add(string.Join("\\", outPath, "LBIFile"));
-                sonPaths.Add(string.Join("\\", outPath, "RIFile"));
-                sonPaths.Add(string.Join("\\", outPath, "ViewImages", timeYeals + timeHours));
-                if (_Setting.ParmStyle == StandardParmType.DegreeRoad2018)
-                {
-                    sonPaths.Add(string.Join("\\", outPath, "LFile"));
-                    sonPaths.Add(string.Join("\\", outPath, "MPD"));
-                    sonPaths.Add(string.Join("\\", outPath, "PB"));
-                    sonPaths.Add(string.Join("\\", outPath, "RD"));
-                    sonPaths.Add(string.Join("\\", outPath, "RDFile"));
-                    sonPaths.Add(string.Join("\\", outPath, "SFC"));
-                    sonPaths.Add(string.Join("\\", outPath, "SFCOV"));
-                    sonPaths.Add(string.Join("\\", outPath, "SSR"));
-                    sonPaths.Add(string.Join("\\", outPath, "TTFile"));
-                }
-
-            }
-            //写入工程配置信息
-            List<string> configData = new List<string>()
-            {
-                $"drawType:{_Setting.SelectDrawDis}",
-                $"stardand:{_Setting.ParmStyle.ToString()}"
-
-            };
-            //  File.WriteAllLines(configFile, configData);
-
-            foreach (var path in sonPaths)
-            {
-                DirectoryInfo dir = null;
-                if (!Directory.Exists(path))
-                    dir = Directory.CreateDirectory(path);
-                else
-                    dir = new DirectoryInfo(path);
-                ConverDic.Add(path.Replace(outPath, " ").Split('\\')[1], dir);
-            }
-            return true;
         }
 
         public  void ConvertAllTxtInFolder(string folderPath, string searchPattern = "*.txt")

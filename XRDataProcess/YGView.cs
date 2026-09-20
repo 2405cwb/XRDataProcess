@@ -46,11 +46,14 @@ namespace XRDataProcess
         //[DllImport("YuGuang.dll", EntryPoint = "YG_Copy")]
         //static extern void YG_Copy(int w, int h, IntPtr srcp, [In, Out] IntPtr destp);
 
-        private const int m_imgwidth = 4096;
+        // 使用当前工程的真实宽度，照明曲线不再固定为 4096 列。
+        private int m_imgwidth { get { return Math.Max(1, RoadConfig.GetInstance().ImageWidth); } }
 
         public YGView()
         {
             InitializeComponent();
+            锐化半径.Maximum = 10;
+            锐化强度.Maximum = 100;
         }
 
         void DP2LP(ref double x, ref double y)

@@ -98,6 +98,7 @@ namespace XRDataProcess
         }
         private const string IniFileName = "XRSetting.ini";
         private const int MaxExcelConfigCount = 100;
+        private const int RequiredRoadExcelConfigCount = 12;
         //private const string IniDefaultFileName = "XRSetting_Default.ini"; // 可选：安装目录放默认模板
         /// <summary>
         /// 获取用户专属的 XRSetting.ini 路径（%LocalAppData%）
@@ -163,6 +164,138 @@ namespace XRDataProcess
             return value;
         }
 
+        private static bool IsValidExcelLength(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            string[] lengths = value.Split(',');
+            foreach (string length in lengths)
+            {
+                int parsedLength;
+                if (!int.TryParse(length.Trim(), out parsedLength) || parsedLength <= 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static string ReadRecoveryExcelLength(IniFiles backupSetting, IniFiles defaultSetting, int index)
+        {
+            if (backupSetting != null)
+            {
+                string backupValue = backupSetting.ReadString("UI", "LenExcel" + index.ToString(), "");
+                if (IsValidExcelLength(backupValue))
+                {
+                    return backupValue;
+                }
+            }
+
+            if (defaultSetting != null)
+            {
+                string defaultValue = defaultSetting.ReadString("UI", "LenExcel" + index.ToString(), "");
+                if (IsValidExcelLength(defaultValue))
+                {
+                    return defaultValue;
+                }
+            }
+
+            return index == 0 ? "10" : "100";
+        }
+
+        private static bool ReadRecoveryExcelSelection(IniFiles backupSetting, IniFiles defaultSetting, int index)
+        {
+            bool recoveredValue;
+            if (backupSetting != null &&
+                bool.TryParse(backupSetting.ReadString("UI", "IsExcel" + index.ToString(), ""), out recoveredValue))
+            {
+                return recoveredValue;
+            }
+
+            if (defaultSetting != null &&
+                bool.TryParse(defaultSetting.ReadString("UI", "IsExcel" + index.ToString(), ""), out recoveredValue))
+            {
+                return recoveredValue;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 只修复路面报表索引配置，保留用户 INI 中的其他设置和仍然有效的报表选项。
+        /// </summary>
+        private static void RepairRoadExcelSettingsIfNeeded(string userIniPath)
+        {
+            IniFiles userSetting = new IniFiles(userIniPath);
+            int configuredCount;
+            bool needRepair = !int.TryParse(userSetting.ReadString("UI", "LenExcelNum", ""), out configuredCount) ||
+                              configuredCount != RequiredRoadExcelConfigCount;
+
+            for (int i = 0; i < RequiredRoadExcelConfigCount && !needRepair; ++i)
+            {
+                bool selected;
+                needRepair = !bool.TryParse(userSetting.ReadString("UI", "IsExcel" + i.ToString(), ""), out selected) ||
+                             !IsValidExcelLength(userSetting.ReadString("UI", "LenExcel" + i.ToString(), ""));
+            }
+
+            if (!needRepair)
+            {
+                return;
+            }
+
+            string tempIniPath = userIniPath + ".repair.tmp";
+            string backupIniPath = userIniPath + ".repair.bak";
+            TryDeleteFile(tempIniPath);
+
+            try
+            {
+                File.Copy(userIniPath, tempIniPath, true);
+                File.Copy(userIniPath, backupIniPath, true);
+
+                IniFiles repairedSetting = new IniFiles(tempIniPath);
+                string defaultPath = GetDefaultIniPath();
+                string backupPath = userIniPath + ".bak";
+                IniFiles backupSetting = File.Exists(backupPath) ? new IniFiles(backupPath) : null;
+                IniFiles defaultSetting = File.Exists(defaultPath) ? new IniFiles(defaultPath) : null;
+
+                repairedSetting.WriteInteger("UI", "LenExcelNum", RequiredRoadExcelConfigCount);
+                for (int i = 0; i < RequiredRoadExcelConfigCount; ++i)
+                {
+                    bool selected;
+                    string selectedText = userSetting.ReadString("UI", "IsExcel" + i.ToString(), "");
+                    if (!bool.TryParse(selectedText, out selected))
+                    {
+                        selected = ReadRecoveryExcelSelection(backupSetting, defaultSetting, i);
+                        repairedSetting.WriteBool("UI", "IsExcel" + i.ToString(), selected);
+                    }
+
+                    string length = userSetting.ReadString("UI", "LenExcel" + i.ToString(), "");
+                    if (!IsValidExcelLength(length))
+                    {
+                        repairedSetting.WriteString("UI", "LenExcel" + i.ToString(),
+                            ReadRecoveryExcelLength(backupSetting, defaultSetting, i));
+                    }
+                }
+
+                repairedSetting.UpdateFile();
+                ValidateRoadExcelSettings(tempIniPath);
+                // 定向修复时保留已有的正常备份，不用损坏文件覆盖它。
+                ReplaceIniFile(tempIniPath, userIniPath, null);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("XRSetting 路面报表配置修复失败: " + ex.Message);
+            }
+            finally
+            {
+                TryDeleteFile(tempIniPath);
+            }
+        }
+
         private static StandardParmType ReadStandardParmType(IniFiles inisetting)
         {
             int parmStyle = inisetting.ReadInteger("UI", "ParmStyle", 0);
@@ -211,11 +344,11 @@ namespace XRDataProcess
             }
         }
 
-        private static void ReplaceIniFile(string tempIniPath, string userIniPath)
+        private static void ReplaceIniFile(string tempIniPath, string userIniPath, string backupIniPath)
         {
             if (File.Exists(userIniPath))
             {
-                File.Replace(tempIniPath, userIniPath, null, true);
+                File.Replace(tempIniPath, userIniPath, backupIniPath, true);
             }
             else
             {
@@ -238,12 +371,33 @@ namespace XRDataProcess
                 throw new InvalidDataException("XRSetting.ini 中 ParmStyle 无效。");
             }
 
-            int lenExcelNum = inisetting.ReadInteger("UI", "LenExcelNum", 0);
+            ValidateRoadExcelSettings(iniPath);
+
             int streetLenExcelNum = inisetting.ReadInteger("UI", "StreetLenExcelNum", 0);
-            if (lenExcelNum < 0 || lenExcelNum > MaxExcelConfigCount ||
-                streetLenExcelNum < 0 || streetLenExcelNum > MaxExcelConfigCount)
+            if (streetLenExcelNum < 0 || streetLenExcelNum > MaxExcelConfigCount)
             {
-                throw new InvalidDataException("XRSetting.ini 中报表配置数量无效。");
+                throw new InvalidDataException("XRSetting.ini 中景观报表配置数量无效。");
+            }
+        }
+
+        private static void ValidateRoadExcelSettings(string iniPath)
+        {
+            IniFiles inisetting = new IniFiles(iniPath);
+
+            int lenExcelNum = inisetting.ReadInteger("UI", "LenExcelNum", 0);
+            if (lenExcelNum < RequiredRoadExcelConfigCount || lenExcelNum > MaxExcelConfigCount)
+            {
+                throw new InvalidDataException("XRSetting.ini 中路面报表配置数量无效。");
+            }
+
+            for (int i = 0; i < RequiredRoadExcelConfigCount; ++i)
+            {
+                bool selected;
+                if (!bool.TryParse(inisetting.ReadString("UI", "IsExcel" + i.ToString(), ""), out selected) ||
+                    !IsValidExcelLength(inisetting.ReadString("UI", "LenExcel" + i.ToString(), "")))
+                {
+                    throw new InvalidDataException("XRSetting.ini 中路面报表索引配置无效。");
+                }
             }
         }
 
@@ -268,6 +422,7 @@ namespace XRDataProcess
 
             // 2. 读取用户配置（一定可读）
             string userIniPath = GetUserIniPath();
+            RepairRoadExcelSettingsIfNeeded(userIniPath);
             IniFiles inisetting = new IniFiles(userIniPath);
             //IniFiles inisetting = new IniFiles(System.Windows.Forms.Application.StartupPath + @"\XRSetting.ini");
             SkinName = inisetting.ReadString("UI", "SkinName", "");
@@ -292,13 +447,17 @@ namespace XRDataProcess
             DefaultPath = inisetting.ReadString("UI", "DefaultPath", "");
             ImgType = inisetting.ReadString("UI", "ImgType", "");
 
-            LenExcelNum = ClampCount(inisetting.ReadInteger("UI", "LenExcelNum", 0));
+            LenExcelNum = Math.Max(RequiredRoadExcelConfigCount,
+                ClampCount(inisetting.ReadInteger("UI", "LenExcelNum", RequiredRoadExcelConfigCount)));
             IsExcel = new bool[LenExcelNum];
             LenExcel = new string[LenExcelNum];
             for (int i = 0; i < LenExcelNum; ++i)
             {
                 IsExcel[i] = inisetting.ReadBool("UI", "IsExcel" + i.ToString(), false);
-                LenExcel[i] = inisetting.ReadString("UI", "LenExcel" + i.ToString(), "");
+                string excelLength = inisetting.ReadString("UI", "LenExcel" + i.ToString(), "");
+                LenExcel[i] = IsValidExcelLength(excelLength)
+                    ? excelLength
+                    : ReadRecoveryExcelLength(null, null, i);
             }
 
             DetectYear = inisetting.ReadString("UI", "DetectYear", "");
@@ -559,7 +718,8 @@ namespace XRDataProcess
                 inisetting.WriteBool("UI", "is5211MergeArea500", is5211MergeArea500);
 
                     ValidateIniFile(tempIniPath);
-                    ReplaceIniFile(tempIniPath, userIniPath);
+                    // 正常完整保存成功时，保留上一版用户配置供异常恢复使用。
+                    ReplaceIniFile(tempIniPath, userIniPath, userIniPath + ".bak");
                 }
                 finally
                 {

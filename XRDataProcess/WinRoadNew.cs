@@ -39,11 +39,11 @@ namespace XRDataProcess
         [DllImport("YuGuang.dll", EntryPoint = "YG_LoadImg")]
         static extern int YG_LoadImg(string fpath, ref int imgw, ref int imgh);
 
-        [DllImport("YuGuang.dll", EntryPoint = "YG_GetImgBuf")]
-        static extern void YG_GetImgBuf([In, Out] IntPtr destp);
+        [DllImport("YuGuang.dll", EntryPoint = "YG_GetImgBufSafe")]
+        static extern int YG_GetImgBuf(IntPtr destp, int capacity);
 
-        [DllImport("YuGuang.dll", EntryPoint = "YG_GetImgBufNew")]
-        static extern void YG_GetImgBufNew([In, Out] IntPtr destp);
+        [DllImport("YuGuang.dll", EntryPoint = "YG_GetImgBufNewSafe")]
+        static extern int YG_GetImgBufNew(IntPtr destp, int capacity);
 
         private ProjectInfo _ProjectInfo;
         private string _ProjPath;
@@ -68,12 +68,18 @@ namespace XRDataProcess
         private int picPassagewayType;
         ColorPalette m_palette;
         private Bitmap _image = null;
-        private BitmapData m_OriData = null;
+        private bool _hasLoadedYuGuangImage = false;
         private Bitmap m_NewImg = null;
-        private BitmapData m_NewData = null;
 
         private double _dmival = 0;
         private double _mileval = 0;
+
+        // 当前图片对应的小框病害TXT如果检测到NULL字符，则记录其路径。
+        // 正常TXT仍完全走原有读写和病害计算流程。
+        private string _invalidDiseaseFilePath = null;
+        // 当前损坏TXT是否已经成功备份并从正式路径移走。
+        private bool _invalidDiseaseFileBackedUp = false;
+        private readonly static object _diseaseTxtLogLock = new object();
 
         private Rectangle RoadImgRect = new Rectangle();
         /// <summary>
@@ -188,27 +194,11 @@ namespace XRDataProcess
         }
         override public void UpdateYG(object YGStatu)
         {
+            if (!_hasLoadedYuGuangImage) return;
             bool IsOriImg = (bool)YGStatu;
             if (!IsOriImg)
             {
-                //开始调整
-                if (picPassagewayType == 3)
-                {
-                    m_NewData = m_NewImg.LockBits(new Rectangle(0, 0, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight),
-                 ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
-                }
-                else
-                {
-                    m_NewData = m_NewImg.LockBits(new Rectangle(0, 0, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight),
-                   ImageLockMode.ReadWrite, PixelFormat.Format8bppIndexed);
-                }
-
-                unsafe
-                {
-                    IntPtr pin = m_NewData.Scan0;
-                    YG_GetImgBufNew(pin);
-                }
-                m_NewImg.UnlockBits(m_NewData);
+                YuGuangBitmapBuffer.CopyToBitmap(m_NewImg, picPassagewayType, YG_GetImgBufNew);
                 pictureBox_road.Image = m_NewImg;
             }
             else
@@ -324,9 +314,21 @@ namespace XRDataProcess
                 }
             }
 
-            picPassagewayType = YG_LoadImg(_ImgName, ref _RoadConfig.ImageWidth, ref _RoadConfig.ImageHeight);
+            _hasLoadedYuGuangImage = false;
+            int loadedWidth = 0, loadedHeight = 0;
+            picPassagewayType = YG_LoadImg(_ImgName, ref loadedWidth, ref loadedHeight);
+            if (picPassagewayType != 1 && picPassagewayType != 3)
+            {
+                pictureBox_road.Image = null;
+                MessageBox.Show(YuGuangBitmapBuffer.GetLoadErrorMessage() + "\r\n" + _ImgName,
+                    "路面图像读取失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            _RoadConfig.ImageWidth = loadedWidth;
+            _RoadConfig.ImageHeight = loadedHeight;
 
-            if (_image.Width != _RoadConfig.ImageWidth || _image.Height != _RoadConfig.ImageHeight)
+            if (_image.Width != _RoadConfig.ImageWidth || _image.Height != _RoadConfig.ImageHeight
+                || _image.PixelFormat != (picPassagewayType == 3 ? PixelFormat.Format24bppRgb : PixelFormat.Format8bppIndexed))
             {
                 _image.Dispose();
                 m_NewImg.Dispose();
@@ -334,16 +336,20 @@ namespace XRDataProcess
                 {
                     _image = new Bitmap(_RoadConfig.ImageWidth, _RoadConfig.ImageHeight, PixelFormat.Format24bppRgb);
                     m_NewImg = new Bitmap(_RoadConfig.ImageWidth, _RoadConfig.ImageHeight, PixelFormat.Format24bppRgb);
-                    //  m_OriData = _image.LockBits(new Rectangle(0, 0, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight), ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
 
                 }
                 else
                 {
                     _image = new Bitmap(_RoadConfig.ImageWidth, _RoadConfig.ImageHeight, PixelFormat.Format8bppIndexed);
                     m_NewImg = new Bitmap(_RoadConfig.ImageWidth, _RoadConfig.ImageHeight, PixelFormat.Format8bppIndexed);
+                    if (m_palette == null)
+                    {
+                        m_palette = _image.Palette;
+                        for (int i = 0; i < 256; i++)
+                            m_palette.Entries[i] = Color.FromArgb(i, i, i);
+                    }
                     _image.Palette = m_palette;
                     m_NewImg.Palette = m_palette;
-                    //  m_OriData = _image.LockBits(new Rectangle(0, 0, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight), ImageLockMode.ReadWrite, PixelFormat.Format8bppIndexed);
 
                 }
 
@@ -354,38 +360,8 @@ namespace XRDataProcess
                 _RoadConfig.HeightScale = _RoadConfig.RealHeight * 1.0 / _RoadConfig.ImageHeight;
             }
 
-            if (picPassagewayType == 3)
-            {
-                m_OriData = _image.LockBits(new Rectangle(0, 0, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight), ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
-
-            }
-            else
-            {
-                m_OriData = _image.LockBits(new Rectangle(0, 0, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight), ImageLockMode.ReadWrite, PixelFormat.Format8bppIndexed);
-
-            }
-
-
-
-            unsafe
-            {
-                IntPtr pdest = m_OriData.Scan0;
-                YG_GetImgBuf(pdest);
-                if (picPassagewayType == 3)
-                {
-                    int bytes = Math.Abs(m_OriData.Stride) * _RoadConfig.ImageHeight;
-                    byte[] rgbValues = new byte[bytes];
-                    Marshal.Copy(pdest, rgbValues, 0, bytes);
-                    for (int counter = 0; counter < rgbValues.Length - 3; counter += 3)
-                    {
-                        var value = rgbValues[counter];
-                        rgbValues[counter] = rgbValues[counter + 2];
-                        rgbValues[counter + 2] = value;
-                    }
-                    Marshal.Copy(rgbValues, 0, pdest, bytes);
-                }
-            }
-            _image.UnlockBits(m_OriData);
+            YuGuangBitmapBuffer.CopyToBitmap(_image, picPassagewayType, YG_GetImgBuf);
+            _hasLoadedYuGuangImage = true;
             //_image.Save("D:\\tst\\cshape.jpg", ImageFormat.Jpeg);
             EventUpdateYG(_image, EventArgs.Empty);
             EventUpdateFullImg(_image, EventArgs.Empty);
@@ -470,10 +446,211 @@ namespace XRDataProcess
             }
         }
 
+        /// <summary>
+        /// 检查文本文件中是否存在NULL字符。
+        /// 使用StreamReader并开启BOM识别，避免把正常UTF-16文件中的0字节误判为NULL字符。
+        /// </summary>
+        private bool DiseaseTxtContainsNull(string fileName)
+        {
+            using (StreamReader reader = new StreamReader(fileName, Encoding.UTF8, true))
+            {
+                char[] buffer = new char[4096];
+                int readCount;
+                while ((readCount = reader.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    for (int i = 0; i < readCount; ++i)
+                    {
+                        if (buffer[i] == '\0')
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 记录病害TXT异常。日志失败不能影响原有业务。
+        /// </summary>
+        private void LogDiseaseTxtError(string fileName, string message)
+        {
+            try
+            {
+                string logFile = Path.Combine(_ProjPath, "DiseaseTxtError.log");
+                string log = string.Format(
+                    "[{0}] {1}\r\n文件：{2}\r\n\r\n",
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"),
+                    message,
+                    fileName);
+
+                lock (_diseaseTxtLogLock)
+                {
+                    File.AppendAllText(logFile, log, Encoding.UTF8);
+                }
+            }
+            catch
+            {
+                // 日志只是辅助诊断，绝不能影响病害浏览和编辑。
+            }
+        }
+
+
+        /// <summary>
+        /// 备份损坏的病害TXT，并从正式路径移走。
+        /// 只有备份成功后才允许后续重新生成正式TXT，避免丢失异常现场。
+        /// </summary>
+        private bool BackupCorruptDiseaseTxt(string fileName, out string backupFile)
+        {
+            backupFile = null;
+
+            try
+            {
+                if (!File.Exists(fileName))
+                {
+                    return true;
+                }
+
+                string sourceDirectory = Path.GetDirectoryName(fileName);
+                string backupDirectory = Path.Combine(sourceDirectory, "CorruptDiseaseTxtBackup");
+                Directory.CreateDirectory(backupDirectory);
+
+                string originalName = Path.GetFileName(fileName);
+                string timeText = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+                backupFile = Path.Combine(backupDirectory, originalName + "." + timeText + ".bad");
+
+                // 极低概率同一毫秒重名，再追加GUID保证不覆盖旧备份。
+                if (File.Exists(backupFile))
+                {
+                    backupFile = Path.Combine(
+                        backupDirectory,
+                        originalName + "." + timeText + "." + Guid.NewGuid().ToString("N") + ".bad");
+                }
+
+                // 同一磁盘内Move相当于把坏文件从正式位置移到备份目录。
+                File.Move(fileName, backupFile);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogDiseaseTxtError(fileName, "损坏病害TXT备份失败，已保留原文件且不会覆盖：" + ex.Message);
+                backupFile = null;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 安全写入病害TXT：先写临时文件并校验，再替换正式文件。
+        /// 正常情况下写出的文本内容与原逻辑完全一致。
+        /// </summary>
+        private bool SaveDiseaseTxtSafely(string recInfoFile, IEnumerable<string> lines)
+        {
+            List<string> saveLines = lines.ToList();
+
+            for (int i = 0; i < saveLines.Count; ++i)
+            {
+                if (saveLines[i] == null || saveLines[i].IndexOf('\0') >= 0)
+                {
+                    LogDiseaseTxtError(recInfoFile, "保存前检测到病害字符串包含NULL字符，已取消本次覆盖");
+                    return false;
+                }
+            }
+
+            string tempFile = recInfoFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+
+            try
+            {
+                using (FileStream fs = new FileStream(tempFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (StreamWriter sw = new StreamWriter(fs, new UTF8Encoding(false)))
+                {
+                    foreach (string line in saveLines)
+                    {
+                        sw.WriteLine(line);
+                    }
+                    sw.Flush();
+                    fs.Flush(true);
+                }
+
+                string[] checkLines = File.ReadAllLines(tempFile, Encoding.UTF8);
+                if (checkLines.Length != saveLines.Count)
+                {
+                    LogDiseaseTxtError(recInfoFile, "临时病害TXT写入后行数校验失败，已保留原文件");
+                    return false;
+                }
+
+                for (int i = 0; i < checkLines.Length; ++i)
+                {
+                    if (checkLines[i].IndexOf('\0') >= 0 || !string.Equals(checkLines[i], saveLines[i], StringComparison.Ordinal))
+                    {
+                        LogDiseaseTxtError(recInfoFile, "临时病害TXT写入后内容校验失败，已保留原文件");
+                        return false;
+                    }
+                }
+
+                if (File.Exists(recInfoFile))
+                {
+                    File.Replace(tempFile, recInfoFile, null);
+                }
+                else
+                {
+                    File.Move(tempFile, recInfoFile);
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogDiseaseTxtError(recInfoFile, "安全写入病害TXT失败：" + ex.Message);
+                return false;
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tempFile))
+                    {
+                        File.Delete(tempFile);
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+
         private void LoadRecInfo(string RecInfoFilename)
         {
+            _invalidDiseaseFilePath = null;
+            _invalidDiseaseFileBackedUp = false;
+
             if (File.Exists(RecInfoFilename))
             {
+                // SmalRectDisease原解析在字段不完整时可能直接访问s[2]/s[3]，
+                // 因此先完整扫描NULL字符，异常文件不进入原构造函数。
+                if (DiseaseTxtContainsNull(RecInfoFilename))
+                {
+                    _invalidDiseaseFilePath = Path.GetFullPath(RecInfoFilename);
+
+                    string backupFile;
+                    _invalidDiseaseFileBackedUp = BackupCorruptDiseaseTxt(RecInfoFilename, out backupFile);
+
+                    if (_invalidDiseaseFileBackedUp)
+                    {
+                        LogDiseaseTxtError(
+                            RecInfoFilename,
+                            "读取时检测到NULL(\\0)字符，坏TXT已备份到：" + backupFile + "；正式路径已移除，可重新标注病害");
+                    }
+                    else
+                    {
+                        LogDiseaseTxtError(
+                            RecInfoFilename,
+                            "读取时检测到NULL(\\0)字符，但备份失败；为保护原文件，本次跳过解析且禁止覆盖");
+                    }
+
+                    return;
+                }
+
+                // 以下保持原有解析、里程修正和小方格逻辑不变。
                 FileStream fr = File.OpenRead(RecInfoFilename);
                 StreamReader sr = new StreamReader(fr);
                 String strline;
@@ -1720,18 +1897,52 @@ namespace XRDataProcess
             if (_ImgPath.Count == 0) return;
 
             string recInfoFile = string.Format(@"{0}\RoadImg\Camera0{1}_PartClass.txt", _ProjPath, _ImgPath[_oldidx].imgpath);
+            // 当前TXT读取时发现NULL字符。
+            // 备份成功：正式坏文件已经移走，允许用户重新画病害并生成新的TXT；
+            //           如果用户什么都没画就离开，不把它误判成“用户删除全部病害”。
+            // 备份失败：保留原坏文件并禁止覆盖，避免丢失异常现场。
+            bool currentTxtInvalid = !string.IsNullOrEmpty(_invalidDiseaseFilePath)
+                && string.Equals(Path.GetFullPath(recInfoFile), _invalidDiseaseFilePath, StringComparison.OrdinalIgnoreCase);
+
+            if (currentTxtInvalid)
+            {
+                if (!_invalidDiseaseFileBackedUp)
+                {
+                    if (!isside)
+                    {
+                        DisInfoList.Clear();
+                        CurRectIdx.Clear();
+                    }
+                    return;
+                }
+
+                // 坏TXT已成功备份并从正式路径移走。
+                // 如果没有重新标注任何病害，直接离开即可，不执行原来的“删除病害”流程。
+                if (DisInfoList.Count == 0)
+                {
+                    if (!isside)
+                    {
+                        DisInfoList.Clear();
+                        CurRectIdx.Clear();
+                    }
+
+                    _invalidDiseaseFilePath = null;
+                    _invalidDiseaseFileBackedUp = false;
+                    return;
+                }
+
+                // 如果用户已经重新画了病害，则继续走下面原有保存流程，
+                // SaveDiseaseTxtSafely会在原路径重新创建一个正常TXT。
+            }
+
             //如果上个图片病害数量大于0
             if (DisInfoList.Count > 0)
             {
-                FileStream fw = File.Open(@recInfoFile, FileMode.Create);
-                StreamWriter sw = new StreamWriter(fw);
-                for (int i = 0; i < DisInfoList.Count; ++i)
+                // 每一行仍使用原来的GetDisInfoStr()，只改变落盘方式。
+                if (SaveDiseaseTxtSafely(recInfoFile, DisInfoList.Select(item => item.GetDisInfoStr())))
                 {
-                    sw.WriteLine(DisInfoList[i].GetDisInfoStr(), Encoding.UTF8);
+                    writeRGXKdis(false);
                 }
-                sw.Close();
-                fw.Close();
-                writeRGXKdis(false);
             }
             else
             {
@@ -1761,6 +1972,9 @@ namespace XRDataProcess
                 DisInfoList.Clear();
                 CurRectIdx.Clear();
             }
+
+            _invalidDiseaseFilePath = null;
+            _invalidDiseaseFileBackedUp = false;
         }
 
         override public void UpdateDisType(object updateinfo)

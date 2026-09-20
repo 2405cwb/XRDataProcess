@@ -95,88 +95,14 @@ namespace XRDataProcess
                 subsectionMethod(projectpath, prjinfo, xlslen, direction, RoadGradeStr, ref roadpart, _RoadTypeDict, _RoadGradeDict);
             } 
             if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel &&
-                xlslen == 1000&& _Setting.is5211MergeArea500&& roadpart.Count>2
+                xlslen == 1000 && _Setting.is5211MergeArea500 && roadpart.Count > 2
                 && !_Setting.zcSplit)
             {
-                double mergeLen = 500.0;
-                List<MilePart> mergePartResults = new List<MilePart>();
-                //起点桩号 终点桩号 道路类型,道路等级
-                List< (int, int, int,int)> parts = new List<(int, int, int, int)>();
-                
-                //先把他们构成分段
-                for (int i = 1; i < roadpart.Count; i++)
+                MergeShortRuralEvaluationUnits(roadpart, 500.0, 1500.0);
+                for (int i = 0; i < roadpart.Count; i++)
                 {
-                    var preTempPart = roadpart[i-1];
-                    var curTempPart = roadpart[i];
-                    parts.Add((preTempPart.mile, curTempPart.mile, preTempPart.roadtype,preTempPart.roaddegree));
+                    roadpart[i].dmi = prjinfo.Mile2Dmi(roadpart[i].mile);
                 }
-
-                
-                List<(int, int, int,int)> mergeParts = new List<(int, int, int,int)>();
-                for (int i = 1; i < parts.Count; i++)
-                {
-                    //小于50的段 如果材质和前后段相同 则合并
-                    var preTempPart = parts[i - 1];
-                    var curTempPart = parts[i];
-                    if (curTempPart.Item3 == preTempPart.Item3 && Math.Abs( curTempPart.Item1-curTempPart.Item2)<mergeLen)
-                    {
-
-                        mergeParts.Add((preTempPart.Item1,curTempPart.Item2,preTempPart.Item3,preTempPart.Item4));
-                        i++;
-                    }
-                    else
-                    {
-                        mergeParts.Add(preTempPart);
-                    }
-
-                }
-                if (mergeParts[mergeParts.Count-1].Item2 != roadpart[roadpart.Count-1].mile)
-                {
-                    //最后一段被跳过了
-                    var preTempPart = parts[parts.Count - 2];
-                    var curTempPart = parts[parts.Count - 1];
-                    if (curTempPart.Item3 == preTempPart.Item3 && Math.Abs(curTempPart.Item1 - curTempPart.Item2) < mergeLen)
-                    {
-                        int startMile = mergeParts[mergeParts.Count - 1].Item1;
-                        int endMile = curTempPart.Item2;
-                        int roadtype = mergeParts[mergeParts.Count - 1].Item3;
-                        int roadDregger = mergeParts[mergeParts.Count - 1].Item4;
-                          
-                        mergeParts.RemoveAt(mergeParts.Count - 1);
-                        mergeParts.Add((startMile, endMile, roadtype, roadDregger));
-                    }
-                    else
-                    {
-                        mergeParts.Add(curTempPart);
-                    }
-
-                }
-                 
-                //处理最后一段的问题
-                for (int i = 0; i < mergeParts.Count; i++)
-                {
-                    var mergePart = mergeParts[i];
-                    MilePart curTempPart = new MilePart(); 
-                    curTempPart.mile = mergePart.Item1;
-                    curTempPart.roadtype = mergePart.Item3;
-                    curTempPart.roaddegree = mergePart.Item4;
-                    mergePartResults.Add(curTempPart);
-                    if (i== mergeParts.Count-1)
-                    {
-                        MilePart lastTempPart = new MilePart();
-                        //单独加入最后一段
-                        lastTempPart.mile = mergePart.Item2;
-                        lastTempPart.roadtype = mergePart.Item3;
-                        lastTempPart.roaddegree = mergePart.Item4;
-                        mergePartResults.Add(lastTempPart);
-                    }
-                }
-                for (int i = 0; i < mergePartResults.Count; i++)
-                {
-                    mergePartResults[i].dmi = prjinfo.Mile2Dmi(mergePartResults[i].mile);
-                }
-                
-                roadpart = mergePartResults;
             }
             if (_Setting.hefeiOutExcel2)
             { 
@@ -194,6 +120,94 @@ namespace XRDataProcess
 
 
         }  
+
+        /// <summary>
+        /// 合并低等级农村公路中不足 500m 的评定单元。
+        /// 使用绝对长度同时支持上行和下行，且不跨越属性变化点。
+        /// </summary>
+        private static void MergeShortRuralEvaluationUnits(List<MilePart> roadpart, double minLength, double maxLength)
+        {
+            int segmentIndex = 0;
+            while (segmentIndex < roadpart.Count - 1)
+            {
+                double segmentLength = Math.Abs(roadpart[segmentIndex + 1].mile - roadpart[segmentIndex].mile);
+                if (segmentLength >= minLength)
+                {
+                    segmentIndex++;
+                    continue;
+                }
+
+                bool canMergePrevious = segmentIndex > 0
+                    && HasSameEvaluationUnitProperty(roadpart[segmentIndex - 1], roadpart[segmentIndex])
+                    && Math.Abs(roadpart[segmentIndex + 1].mile - roadpart[segmentIndex - 1].mile) <= maxLength;
+                bool canMergeNext = segmentIndex + 2 < roadpart.Count
+                    && HasSameEvaluationUnitProperty(roadpart[segmentIndex], roadpart[segmentIndex + 1])
+                    && Math.Abs(roadpart[segmentIndex + 2].mile - roadpart[segmentIndex].mile) <= maxLength;
+
+                if (!canMergePrevious && !canMergeNext)
+                {
+                    segmentIndex++;
+                    continue;
+                }
+
+                if (canMergePrevious && canMergeNext)
+                {
+                    double previousLength = Math.Abs(roadpart[segmentIndex + 1].mile - roadpart[segmentIndex - 1].mile);
+                    double nextLength = Math.Abs(roadpart[segmentIndex + 2].mile - roadpart[segmentIndex].mile);
+                    canMergePrevious = Math.Abs(previousLength - 1000.0) <= Math.Abs(nextLength - 1000.0);
+                }
+
+                if (canMergePrevious)
+                {
+                    roadpart.RemoveAt(segmentIndex);
+                    segmentIndex = Math.Max(0, segmentIndex - 1);
+                }
+                else
+                {
+                    roadpart.RemoveAt(segmentIndex + 1);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 判断两个相邻评定单元的属性是否完全一致。
+        /// </summary>
+        private static bool HasSameEvaluationUnitProperty(MilePart left, MilePart right)
+        {
+            return left.roadtype == right.roadtype
+                && left.roaddegree == right.roaddegree
+                && string.Equals(left.degreestr ?? string.Empty, right.degreestr ?? string.Empty, StringComparison.Ordinal)
+                && Math.Abs(left.width - right.width) < 0.001
+                && string.Equals(left.unit ?? string.Empty, right.unit ?? string.Empty, StringComparison.Ordinal)
+                && left.roadcross == right.roadcross
+                && string.Equals(left.roadCondition ?? string.Empty, right.roadCondition ?? string.Empty, StringComparison.Ordinal)
+                && left.isPub == right.isPub
+                && left.isZC == right.isZC
+                && HasSameRoadTypeParts(left.roadtypelist, right.roadtypelist);
+        }
+
+        private static bool HasSameRoadTypeParts(List<RoadTypePart> left, List<RoadTypePart> right)
+        {
+            if (ReferenceEquals(left, right))
+            {
+                return true;
+            }
+            if (left == null || right == null || left.Count != right.Count)
+            {
+                return false;
+            }
+            for (int i = 0; i < left.Count; i++)
+            {
+                if (left[i].dmi != right[i].dmi
+                    || left[i].mile != right[i].mile
+                    || left[i].roadtype != right[i].roadtype)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         /// <summary>
         /// 国检转换辅助  评级面积字符串
         /// </summary>
@@ -2614,8 +2628,6 @@ namespace XRDataProcess
                     }
 
                     //对分组进行判断 剔除掉 面积小于20的分组
-
-
                     foreach (var disGroup in groupDiseases)
                     {
 
@@ -2652,6 +2664,117 @@ namespace XRDataProcess
                         dis.RoadDisType = dis.RoadDisType.Replace(".中", ".重");
                     }
                 }
+                if (_Setting.BrokenPlatetype == 1)
+                {
+                    double plateLength = _Setting.PlateLength;
+
+                    if (plateLength > 0)
+                    {
+                        // 最终重新组成的病害列表
+                        List<Disease> newDisease = new List<Disease>();
+
+                        // ----------------------------------------------------------
+                        // 按照 plateLength，从 DMI = 0 开始划分区间
+                        //
+                        // 例如：
+                        // plateLength = 5
+                        //
+                        // 第0区间：[0, 5)
+                        // 第1区间：[5, 10)
+                        // 第2区间：[10, 15)
+                        // ...
+                        // ----------------------------------------------------------
+
+                        int sectionCount =
+                            (int)Math.Ceiling(prjinfo._EndDmi / plateLength);
+
+                        for (int sectionIndex = 0;
+                             sectionIndex < sectionCount;
+                             sectionIndex++)
+                        {
+                            double startDmi = sectionIndex * plateLength;
+                            double endDmi = Math.Min(
+                                (sectionIndex + 1) * plateLength,
+                                prjinfo._EndDmi);
+
+                            // 当前区间中的所有病害
+                            List<Disease> sectionDiseases = new List<Disease>();
+
+                            foreach (Disease dis in disease)
+                            {
+                                int disDmi = prjinfo.Mile2Dmi(dis.m_mile);
+
+                                // 最后一个区间允许包含终点
+                                bool isInSection;
+
+                                if (sectionIndex == sectionCount - 1)
+                                {
+                                    isInSection =
+                                        disDmi >= startDmi &&
+                                        disDmi <= endDmi;
+                                }
+                                else
+                                {
+                                    isInSection =
+                                        disDmi >= startDmi &&
+                                        disDmi < endDmi;
+                                }
+
+                                if (isInSection)
+                                {
+                                    sectionDiseases.Add(dis);
+                                }
+                            }
+
+                            if (sectionDiseases.Count == 0)
+                            {
+                                continue;
+                            }
+
+                            // ------------------------------------------------------
+                            // 查找当前板区间是否存在“水泥.破碎板”
+                            // ------------------------------------------------------
+                            Disease brokenPlate = null;
+
+                            foreach (Disease dis in sectionDiseases)
+                            {
+                                string fullDisName =
+                                    dis.RoadType + "." + dis.RoadDisType;
+
+                                if (fullDisName == "水泥.破碎板")
+                                {
+                                    brokenPlate = dis;
+                                    break;
+                                }
+                            }
+
+                            if (brokenPlate != null)
+                            {
+                                // ==================================================
+                                // 当前板中存在破碎板
+                                //
+                                // 破碎板已经把该板分值扣完，
+                                // 所以该区间：
+                                //
+                                // 只保留一个“水泥.破碎板”
+                                // 其余所有病害全部丢弃
+                                // ==================================================
+                                newDisease.Add(brokenPlate);
+                            }
+                            else
+                            {
+                                // 当前板没有破碎板
+                                // 所有原始病害正常保留
+                                newDisease.AddRange(sectionDiseases);
+                            }
+                        }
+
+                        // 用处理后的病害列表替换原来的 disease
+                        disease = newDisease;
+                    }
+                }
+
+
                 arrdisrepair = disrepair.ToArray();
                 arrdis = disease.ToArray();//转成数组，加快访问速度
                 if (direction > 0)

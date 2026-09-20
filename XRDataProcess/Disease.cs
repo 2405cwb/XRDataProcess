@@ -106,7 +106,11 @@ namespace XRDataProcess
         {
             String[] s = line.Split(' ');
             String[] t;
-           
+
+            if (s.Length<=3)
+            {
+                return;
+            }
             rect = new Rectangle(int.Parse(s[0]), int.Parse(s[1]), int.Parse(s[2]), int.Parse(s[3]));
             RoadType = s[6];
             RoadDisType = s[4];

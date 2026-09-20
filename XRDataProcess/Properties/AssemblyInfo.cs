@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
 [assembly: AssemblyTitle("XRDataProcess")]
-[assembly: AssemblyDescription("")]
+[assembly: AssemblyDescription("公路二维内业数据处理软件")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("夕睿光电")]
 [assembly: AssemblyProduct("XRDataProcess")]
@@ -32,5 +32,5 @@ using System.Runtime.InteropServices;
 // You can specify all the values or you can default the Build and Revision Numbers 
 // by using the '*' as shown below:
 // [assembly: AssemblyVersion("1.0.*")]
-[assembly: AssemblyVersion("2.2.6.0")]
-[assembly: AssemblyFileVersion("2.2.6.0")]
+[assembly: AssemblyVersion("2.2.6.2")]
+[assembly: AssemblyFileVersion("2.2.6.2")]

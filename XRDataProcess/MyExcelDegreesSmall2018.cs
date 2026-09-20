@@ -14275,19 +14275,22 @@ namespace XRDataProcess
                 }
 
                 #endregion
-                int len = roadpart10.Count - 1 <= allData.Count - 1 ? roadpart10.Count - 1 : allData.Count - 1;
+                if (allData.Count == 0)
+                    throw new InvalidDataException("车辙原始断面没有可用数据。");
+                int len = roadpart10.Count - 1;
                 object[,] disvalsn = new object[len, 22];
                 MSExcel.Range destrange;
                 for (int i = 0; i < len; i++)
                 {
+                    int profileIndex = Math.Min(i, allData.Count - 1);
                     int colcnt = 0;
                     double smile = roadpart10[i].mile;
                     double emile = roadpart10[i + 1].mile;
                     disvalsn[i, colcnt++] = smile * 0.001;
                     //这个n=100可能有问题
-                    for (int n = 100; n < allData[i].Length && n < 2100; n += 100)
+                    for (int n = 100; n < allData[profileIndex].Length && n < 2100; n += 100)
                     {
-                        disvalsn[i, colcnt++] = (int)(allData[i][n] * 10); //原始高程单位 mm
+                        disvalsn[i, colcnt++] = (int)(allData[profileIndex][n] * 10); //原始高程单位 mm
                     }
                     disvalsn[i, colcnt++] = speedVal[i];
                 }
@@ -16373,7 +16376,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                 }
                 else
                 {
-                    line = string.Join(",", (smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), "0.00", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
+                    line = string.Join(",", (smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
                 }
                 datas.Add(line);
             }
@@ -16465,9 +16468,9 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                     }
                 }
                 #endregion
-                int len = roadpart10.Count - 1 <= allData.Count - 1 ? roadpart10.Count - 1 : allData.Count - 1;
-                int rutDataLength = allData.Count;
-                len = len <= rutDataLength ? len : rutDataLength;
+                if (allData.Count == 0)
+                    throw new InvalidDataException("车辙原始断面没有可用数据。");
+                int len = roadpart10.Count - 1;
 
                 List<string> datas = new List<string>() { "桩号(km),高程值1,高程值2,高程值3,高程值4,高程值5,高程值6," +
                     "高程值7,高程值8,高程值9,高程值10,高程值11,高程值12," +
@@ -16476,7 +16479,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
 
                 for (int i = 0; i < len; i++)
                 {
-
+                    int profileIndex = Math.Min(i, allData.Count - 1);
                     int colcnt = 0;
                     double smile = roadpart10[i].mile;
                     double emile = roadpart10[i + 1].mile;
@@ -16485,9 +16488,9 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                     //这个n=100可能有问题
                     try
                     {
-                        for (int n = 100; n < allData[i].Length && n < 1350; n += 100)
+                        for (int n = 100; n < allData[profileIndex].Length && n < 1350; n += 100)
                         {
-                            dataLine += (int)(allData[i][n] * 10) + ",";
+                            dataLine += (int)(allData[profileIndex][n] * 10) + ",";
                             // disvalsn[i, colcnt++] = (int)(allData[i][n] * 10); //原始高程单位 mm
 
                         }
@@ -16554,7 +16557,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                     else
                     {
                         line += ",";
-                        line += "0";
+                        line += "";
                     }
                     line += ",";
                     line += (speed[i] * 1000 / 3600).ToString("f2");
@@ -17255,19 +17258,22 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                 }
 
                 #endregion
-                int len = roadpart10.Count - 1 <= allData.Count - 1 ? roadpart10.Count - 1 : allData.Count - 1;
+                if (allData.Count == 0)
+                    throw new InvalidDataException("车辙原始断面没有可用数据。");
+                int len = roadpart10.Count - 1;
                 object[,] disvalsn = new object[len, 22];
                 MSExcel.Range destrange;
                 for (int i = 0; i < len; i++)
                 {
+                    int profileIndex = Math.Min(i, allData.Count - 1);
                     int colcnt = 0;
                     double smile = roadpart10[i].mile;
                     double emile = roadpart10[i + 1].mile;
                     disvalsn[i, colcnt++] = smile * 0.001;
                     //这个n=100可能有问题
-                    for (int n = 100; n < allData[i].Length && n < 2100; n += 100)
+                    for (int n = 100; n < allData[profileIndex].Length && n < 2100; n += 100)
                     {
-                        disvalsn[i, colcnt++] = (int)(allData[i][n] * 10); //原始高程单位 mm
+                        disvalsn[i, colcnt++] = (int)(allData[profileIndex][n] * 10); //原始高程单位 mm
                     }
                     disvalsn[i, colcnt++] = speedVal[i];
                 }

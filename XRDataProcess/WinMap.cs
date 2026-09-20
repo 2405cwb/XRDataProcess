@@ -102,21 +102,7 @@ namespace XRDataProcess
             }
         }
 
-        private async void InitializeAsync()
-        {
-            await webView2_map.EnsureCoreWebView2Async(null);
-            webView2_map.CoreWebView2.AddHostObjectToScript("external", this);
-             
-            // 加载 HTML 并初始化
-            //string str_url = Application.StartupPath + "\\Map\\tianditu\\tianditu.html";
-            string str_url = Application.StartupPath + "\\Map\\BaiduMap.html";
-            webView2_map.Source = new Uri(str_url);
-            webView2_map.WebMessageReceived += (sender, args) =>
-            {
-                string message = args.TryGetWebMessageAsString();
-                MessageBox.Show("JS日志: " + message);
-            };
-        }
+        
 
       
 
@@ -538,46 +524,7 @@ namespace XRDataProcess
             string script = $"ShowStart({Lat}, {Log});";
             webView2_map.CoreWebView2.ExecuteScriptAsync(script);
         }
-        //private async Task InitializeWebView2Safely()
-        //{
-        //    try
-        //    {
-        //        // 先检查是否已经初始化
-        //        if (webView2_map.CoreWebView2 != null)
-        //        {
-        //            Console.WriteLine("WebView2 已经初始化");
-        //            return;
-        //        }
-
-        //        // 设置用户数据文件夹，避免冲突
-        //        var userDataFolder = Path.Combine(Path.GetTempPath(), "WebView2Cache", Guid.NewGuid().ToString());
-
-        //        var environment = await CoreWebView2Environment.CreateAsync(
-        //            browserExecutableFolder: null,
-        //            userDataFolder: userDataFolder,
-        //            options: null);
-
-        //        await webView2_map.EnsureCoreWebView2Async(environment);
-
-        //        // 注册宿主对象
-        //        webView2_map.CoreWebView2.AddHostObjectToScript("external", this);
-
-        //        // 加载地图页面
-        //       // string str_url = Application.StartupPath + "\\Map\\BaiduMap.html";
-        //        string str_url = Application.StartupPath + "\\Map\\tianditu\\tianditu.html";
-        //        webView2_map.Source = new Uri(str_url);
-
-        //        Console.WriteLine("WebView2 初始化成功");
-        //    }
-        //    catch (Exception ex)
-        //    {
-        //        //MessageBox.Show($"WebView2 初始化失败: {ex.Message}\n\n建议：重启应用程序或检查网络连接",
-        //        //               "初始化错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
-
-        //        // 记录详细错误信息
-        //        log.Error($"WebView2初始化异常: {ex}");
-        //    }
-        //}
+   
 
         private async Task InitializeWebView2Safely()
         {
@@ -585,10 +532,10 @@ namespace XRDataProcess
             {
                 if (webView2_map.CoreWebView2 != null) return;
 
-             
-                // ✅ 替换为固定路径：把地图瓦片永久存在客户电脑的 AppData 目录下
+
+                // ✅ 替换为固定路径：WebView2 用户数据目录，避免在程序安装目录旁生成 *.exe.WebView2
                 string appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                string userDataFolder = Path.Combine(appDataPath, "XRDataProcess", "MapCache");
+                string userDataFolder = Path.Combine(   appDataPath, "夕睿光电", "内业数据处理软件", "WebView2");
 
                 // 如果文件夹不存在，自动创建
                 if (!Directory.Exists(userDataFolder))

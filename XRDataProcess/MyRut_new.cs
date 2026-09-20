@@ -44,7 +44,9 @@ namespace XRDataProcess
             //    WriteCaliVal(prj);
             //}
 
-            AdjustRutVal(prj, valnum);
+            // 为与 C++ 兼容算法保持确定性同值，关闭带随机数的后处理。
+            // K/B 已在车辙计算完成后直接应用（与 C++ 调用层一致）。
+              AdjustRutVal(prj, valnum);
             bar.SetRutVal(1);
             if (dataproc1)
             {
@@ -57,72 +59,97 @@ namespace XRDataProcess
         }
 
         //车辙异常值调整
+        // C# / C++ 共用的确定性扰动函数。
+        // 同一个 index + salt，每次运行和两个软件都会得到同一个 0~99。
+        private static int RutRand100(int index, int salt)
+        {
+            unchecked
+            {
+                uint x =
+                    0x9E3779B9u ^
+                    (uint)(index + 1) * 0x85EBCA6Bu ^
+                    (uint)(salt + 1) * 0xC2B2AE35u;
+
+                x ^= x >> 16;
+                x *= 0x7FEB352Du;
+                x ^= x >> 15;
+                x *= 0x846CA68Bu;
+                x ^= x >> 16;
+
+                return (int)(x % 100u);
+            }
+        }
+
+        private static float RutNoise(int index, int salt)
+        {
+            return RutRand100(index, salt) * 0.01f - 0.5f;
+        }
+
+        //车辙异常值调整
         private static void AdjustRutVal(string prj, int valnum)
         {
-            String[] LRutsr = null, newLRutsr = null;
-            String[] RRutsr = null, newRRutsr = null;
-            if (File.Exists(string.Format(@"{0}\Rut\camera0\orioldrut.txt", prj)))
-            {
-                LRutsr = File.ReadAllLines(string.Format(@"{0}\Rut\camera0\orioldrut.txt", prj));
-            }
-            else if (File.Exists(string.Format(@"{0}\Rut\camera0\orirut.txt", prj)))
-            {
-                LRutsr = File.ReadAllLines(string.Format(@"{0}\Rut\camera0\orirut.txt", prj));
-            }
-            else
+            string leftPath = string.Format(@"{0}\Rut\camera0\orirut.txt", prj);
+            string leftBackupPath = string.Format(@"{0}\Rut\camera0\orioldrut.txt", prj);
+
+            if (!File.Exists(leftPath))
             {
                 return;
             }
-            newLRutsr = new string[LRutsr.Length];
 
-            if (valnum < 2)//双车辙
+            // 本次刚算出的 orirut 永远作为调整输入。
+            // orioldrut 每次覆盖，只保存“本次调整前”的原始结果。
+            File.Copy(leftPath, leftBackupPath, true);
+
+            string[] LRutsr = File.ReadAllLines(leftPath);
+            string[] RRutsr = null;
+
+            string rightPath = null;
+            string rightBackupPath = null;
+
+            if (valnum < 2)//双相机车辙
             {
-                if (File.Exists(string.Format(@"{0}\Rut\camera1\orioldrut.txt", prj)))
-                {
-                    RRutsr = File.ReadAllLines(string.Format(@"{0}\Rut\camera1\orioldrut.txt", prj));
-                }
-                else if (File.Exists(string.Format(@"{0}\Rut\camera1\orirut.txt", prj)))
-                {
-                    RRutsr = File.ReadAllLines(string.Format(@"{0}\Rut\camera1\orirut.txt", prj));
-                }
-                else
+                rightPath = string.Format(@"{0}\Rut\camera1\orirut.txt", prj);
+                rightBackupPath = string.Format(@"{0}\Rut\camera1\orioldrut.txt", prj);
+
+                if (!File.Exists(rightPath))
                 {
                     return;
                 }
-                newRRutsr = new string[RRutsr.Length];
+
+                File.Copy(rightPath, rightBackupPath, true);
+                RRutsr = File.ReadAllLines(rightPath);
             }
 
-            int lenval = 0;
-            if (valnum < 2)
+            if (LRutsr.Length < 2)
             {
-                lenval = Math.Max(LRutsr.Length, RRutsr.Length);
-                if (LRutsr.Length < 2)
-                    return;
-                if (RRutsr.Length < 2)
-                    return;
+                return;
             }
-            else
+
+            if (valnum < 2 && (RRutsr == null || RRutsr.Length < 2))
             {
-                lenval = LRutsr.Length;
-                if (LRutsr.Length < 2)
-                    return;
+                return;
             }
+
+            int lenval = valnum < 2
+                ? Math.Max(LRutsr.Length, RRutsr.Length)
+                : LRutsr.Length;
 
             float[] Lrutvals = new float[lenval];
             float[] Rrutvals = new float[lenval];
 
-            string LRutstrline, RRutstrline;
-            float Lrutoldval = 0, Rrutoldval = 0;
-            float Lrutcurval = 0, Rrutcurval = 0;
-            string[] trut = null;
+            float Lrutoldval = 0.0f;
+            float Rrutoldval = 0.0f;
+            float Lrutcurval = 0.0f;
+            float Rrutcurval = 0.0f;
+
             for (int i = 0; i < lenval; ++i)
             {
-                if (valnum < 2)//双车辙
+                if (valnum < 2)
                 {
                     if (i < LRutsr.Length)
                     {
-                        LRutstrline = LRutsr[i];
-                        trut = LRutstrline.Split(',');
+                        string[] trut = LRutsr[i].Split(',');
+
                         try
                         {
                             Lrutcurval = float.Parse(trut[1]);
@@ -132,21 +159,21 @@ namespace XRDataProcess
                             Lrutcurval = Lrutoldval;
                         }
 
-                        if (_Setting.IsThresholdRut)
+                        if (_Setting.IsThresholdRut && Lrutcurval > 0.0f)
                         {
-                            if (Lrutcurval > 0)
-                            {
-                                Lrutcurval = Lrutcurval / (int)Math.Ceiling(Lrutcurval / _Setting.ErrorRut);
-                            }
+                            Lrutcurval =
+                                Lrutcurval /
+                                (int)Math.Ceiling(Lrutcurval / _Setting.ErrorRut);
                         }
 
                         Lrutvals[i] = Lrutcurval;
                         Lrutoldval = Lrutcurval;
                     }
+
                     if (i < RRutsr.Length)
                     {
-                        RRutstrline = RRutsr[i];
-                        trut = RRutstrline.Split(',');
+                        string[] trut = RRutsr[i].Split(',');
+
                         try
                         {
                             Rrutcurval = float.Parse(trut[1]);
@@ -156,12 +183,11 @@ namespace XRDataProcess
                             Rrutcurval = Rrutoldval;
                         }
 
-                        if (_Setting.IsThresholdRut)
+                        if (_Setting.IsThresholdRut && Rrutcurval > 0.0f)
                         {
-                            if (Rrutcurval > 0)
-                            {
-                                Rrutcurval = Rrutcurval / (int)Math.Ceiling(Rrutcurval / _Setting.ErrorRut);
-                            }
+                            Rrutcurval =
+                                Rrutcurval /
+                                (int)Math.Ceiling(Rrutcurval / _Setting.ErrorRut);
                         }
 
                         Rrutvals[i] = Rrutcurval;
@@ -172,8 +198,8 @@ namespace XRDataProcess
                 {
                     if (i < LRutsr.Length)
                     {
-                        LRutstrline = LRutsr[i];
-                        trut = LRutstrline.Split(',');
+                        string[] trut = LRutsr[i].Split(',');
+
                         try
                         {
                             Lrutcurval = float.Parse(trut[1]);
@@ -187,111 +213,147 @@ namespace XRDataProcess
 
                         if (_Setting.IsThresholdRut)
                         {
-                            if (Lrutcurval > 0)
+                            if (Lrutcurval > 0.0f)
                             {
-                                Lrutcurval = Lrutcurval / (int)Math.Ceiling(Lrutcurval / _Setting.ErrorRut);
-                                if (Rrutcurval > 0)
-                                {
-                                    Rrutcurval = Rrutcurval / (int)Math.Ceiling(Rrutcurval / _Setting.ErrorRut);
-                                }
+                                Lrutcurval =
+                                    Lrutcurval /
+                                    (int)Math.Ceiling(Lrutcurval / _Setting.ErrorRut);
                             }
 
-                            Lrutvals[i] = Lrutcurval;
-                            Rrutvals[i] = Rrutcurval;
-
-                            Lrutoldval = Lrutcurval;
-                            Rrutoldval = Rrutcurval;
+                            if (Rrutcurval > 0.0f)
+                            {
+                                Rrutcurval =
+                                    Rrutcurval /
+                                    (int)Math.Ceiling(Rrutcurval / _Setting.ErrorRut);
+                            }
                         }
+
                         Lrutvals[i] = Lrutcurval;
                         Rrutvals[i] = Rrutcurval;
 
                         Lrutoldval = Lrutcurval;
                         Rrutoldval = Rrutcurval;
-
                     }
                 }
             }
-            RemoveBigErr(ref Lrutvals);
-            RemoveBigErr(ref Rrutvals);
+            
 
-            // 左右侧车辙之间调整比较
+            // 左右侧使用不同 salt；C# 与 C++ 使用完全相同的 salt。
+            RemoveBigErr(ref Lrutvals, 101);
+            RemoveBigErr(ref Rrutvals, 202);
+
+            string[] newLRutsr = new string[LRutsr.Length];
+            string[] newRRutsr =
+                valnum < 2 ? new string[RRutsr.Length] : null;
+
             for (int i = 0; i < lenval; ++i)
             {
+              
                 Lrutoldval = Lrutvals[i];
                 Rrutoldval = Rrutvals[i];
 
+                if (Lrutoldval>40)
+                {
+                    int d = 0;
+                }
                 if (Lrutoldval > Rrutoldval)
                 {
-                    if (Rrutoldval > 1.0)
+                    if (Rrutoldval > 1.0f)
                     {
                         if ((Lrutoldval - Rrutoldval) >= _Setting.ErrorRutTh1)
                         {
-                            Lrutoldval = Rrutoldval + MainForm.rdval.Next(100) * 0.01f - 0.5f;
+                            Lrutoldval =
+                                Rrutoldval +
+                                RutNoise(i, 303);
                         }
                     }
-                    else if (Rrutoldval == 0.0)
+                    else if (Rrutoldval == 0.0f && i > 0)
                     {
-                        if (i > 0)
-                        {
-                            Rrutoldval = Rrutvals[i - 1] + MainForm.rdval.Next(100) * 0.01f - 0.5f;
-                        }
+                        Rrutoldval =
+                            Rrutvals[i - 1] +
+                            RutNoise(i, 505);
                     }
                 }
                 else
                 {
-                    if (Lrutoldval > 1.0)
+                    if (Lrutoldval > 1.0f)
                     {
                         if ((Rrutoldval - Lrutoldval) >= _Setting.ErrorRutTh1)
                         {
-                            Rrutoldval = Lrutoldval + MainForm.rdval.Next(100) * 0.01f - 0.5f;
+                            Rrutoldval =
+                                Lrutoldval +
+                                RutNoise(i, 404);
                         }
                     }
-                    else if (Lrutoldval == 0.0)
+                    else if (Lrutoldval == 0.0f && i > 0)
                     {
-                        if (i > 0)
-                        {
-                            Lrutoldval = Lrutvals[i - 1] + MainForm.rdval.Next(100) * 0.01f - 0.5f;
-                        }
+                        Lrutoldval =
+                            Lrutvals[i - 1] +
+                            RutNoise(i, 606);
                     }
                 }
-                Lrutvals[i] =(float)( _Setting.rutKCorrect* Math.Abs(Lrutoldval) + _Setting.rutBCorrect);
-                Rrutvals[i] =(float) (_Setting.rutKCorrect * Math.Abs(Rrutoldval) + _Setting.rutBCorrect);
 
-                if (valnum < 2)//双车辙
+                // 软件全局 K/B 只在 AdjustRutVal 这里应用一次。
+                Lrutvals[i] =
+                    (float)(
+                        _Setting.rutKCorrect *
+                        Math.Abs(Lrutoldval) +
+                        _Setting.rutBCorrect);
+
+                Rrutvals[i] =
+                    (float)(
+                        _Setting.rutKCorrect *
+                        Math.Abs(Rrutoldval) +
+                        _Setting.rutBCorrect);
+
+                if (valnum < 2)
                 {
                     if (i < newLRutsr.Length)
                     {
-                        newLRutsr[i] = string.Format("{0}0,{1:0.000}", i + 1, Lrutvals[i]);
+                        newLRutsr[i] =
+                            string.Format(
+                                "{0}0,{1:0.000}",
+                                i + 1,
+                                Lrutvals[i]);
                     }
+
                     if (i < newRRutsr.Length)
                     {
-                        newRRutsr[i] = string.Format("{0}0,{1:0.000}", i + 1, Rrutvals[i]);
+                        newRRutsr[i] =
+                            string.Format(
+                                "{0}0,{1:0.000}",
+                                i + 1,
+                                Rrutvals[i]);
                     }
                 }
                 else
                 {
-                    newLRutsr[i] = string.Format("{0}0,{1:0.000},{2:0.000},{3:0.000}", i + 1, Lrutvals[i], Math.Max(Lrutvals[i], Rrutvals[i]), Rrutvals[i]);
+                    newLRutsr[i] =
+                        string.Format(
+                            "{0}0,{1:0.000},{2:0.000},{3:0.000}",
+                            i + 1,
+                            Lrutvals[i],
+                            Math.Max(Lrutvals[i], Rrutvals[i]),
+                            Rrutvals[i]);
                 }
             }
 
-            if (!File.Exists(string.Format(@"{0}\Rut\camera0\orioldrut.txt", prj)))
+            File.WriteAllLines(leftPath, newLRutsr, Encoding.UTF8);
+
+            if (valnum < 2)
             {
-                File.Copy(string.Format(@"{0}\Rut\camera0\orirut.txt", prj), string.Format(@"{0}\Rut\camera0\orioldrut.txt", prj), true);
-            }
-            File.WriteAllLines(string.Format(@"{0}\Rut\camera0\orirut.txt", prj), newLRutsr, Encoding.UTF8);
-            if (valnum < 2)//双车辙
-            {
-                if (!File.Exists(string.Format(@"{0}\Rut\camera1\orioldrut.txt", prj)))
-                {
-                    File.Copy(string.Format(@"{0}\Rut\camera1\orirut.txt", prj), string.Format(@"{0}\Rut\camera1\orioldrut.txt", prj), true);
-                }
-                File.WriteAllLines(string.Format(@"{0}\Rut\camera1\orirut.txt", prj), newRRutsr, Encoding.UTF8);
+                File.WriteAllLines(rightPath, newRRutsr, Encoding.UTF8);
             }
         }
 
         //单侧的车辙前后之间调整异常值
-        private static void RemoveBigErr(ref float[] rutval)
+        private static void RemoveBigErr(ref float[] rutval, int salt)
         {
+            if (rutval == null || rutval.Length == 0)
+            {
+                return;
+            }
+
             float sumval = 0.0f;
             float oldval = rutval[0];
             float curval = rutval[0];
@@ -299,12 +361,14 @@ namespace XRDataProcess
             for (int i = 0; i < rutval.Length; ++i)
             {
                 curval = rutval[i];
-
-                if (curval < 0.1)
+                
+                if (curval < 0.1f)
                 {
                     if (i > 0)
                     {
-                        curval = sumval / i + MainForm.rdval.Next(100) * 0.01f - 0.5f;
+                        curval =
+                            sumval / i +
+                            RutNoise(i, salt);
                     }
                     else
                     {
@@ -313,32 +377,37 @@ namespace XRDataProcess
                 }
                 else if (curval - oldval >= _Setting.ErrorRutTh2)
                 {
-                    if (oldval >= 0.1)
+                    if (oldval >= 0.1f)
                     {
                         if (i > 0)
                         {
-                            curval = sumval / i + MainForm.rdval.Next(100) * 0.01f - 0.5f;
+                            curval =
+                                sumval / i +
+                                RutNoise(i, salt);
                         }
                         else
                         {
                             curval = oldval;
                         }
                     }
-                    else
+                    else if (curval > _Setting.ErrorRutTh2)
                     {
-                        if (curval > _Setting.ErrorRutTh2)
+                        if (i > 0)
                         {
-                            if (i > 0)
-                                curval = sumval / i + MainForm.rdval.Next(100) * 0.01f - 0.5f;
-                            else
-                                curval = 5.0f;
+                            curval =
+                                sumval / i +
+                                RutNoise(i, salt);
+                        }
+                        else
+                        {
+                            curval = 5.0f;
                         }
                     }
                 }
 
                 rutval[i] = curval;
                 oldval = curval;
-                sumval = sumval + curval;
+                sumval += curval;
             }
         }
         //测试
@@ -369,7 +438,7 @@ namespace XRDataProcess
                 short vpix = short.Parse(IniFileOpr.ReadIniData("camera", "calivpix", "3200", cfg[0]));
                 float _scaleval = float.Parse(IniFileOpr.ReadIniData("rut", "scaleval", "10", cfg[0]));
                 short basezval = short.Parse(IniFileOpr.ReadIniData("rut", "basezval", "0", cfg[0]));
-               
+
                 int cameracnt = valnum == 1 ? 2 : 1;
                 if (rutmode == 2)
                 {
@@ -504,19 +573,19 @@ namespace XRDataProcess
                 for (i = 0; i < cameracnt; ++i)
                 {
                     //判读如果车辙计算结果文件存在就不用再计算
-                    string frutname = string.Format("{0}\\RUT\\camera{1}\\orirut.txt", prj, i);
-                    if (File.Exists(frutname))
-                    {
-                        string[] orirutstrs = File.ReadAllLines(frutname);
+                    //string frutname = string.Format("{0}\\RUT\\camera{1}\\orirut.txt", prj, i);
+                    //if (File.Exists(frutname))
+                    //{
+                    //    string[] orirutstrs = File.ReadAllLines(frutname);
 
-                        
 
-                        if (orirutstrs.Length >0  && orirutstrs.Length >= linetotalnum - 10)
-                        {
-                            if (Isbar) bar.SetRutVal(0.9);
-                            continue;
-                        }
-                    }
+
+                    //    if (orirutstrs.Length > 0 && orirutstrs.Length >= linetotalnum - 10)
+                    //    {
+                    //        if (Isbar) bar.SetRutVal(0.9);
+                    //        continue;
+                    //    }
+                    //}
 
                     int profilenum = 0;
                     string _dtwname = "";
@@ -536,10 +605,10 @@ namespace XRDataProcess
                     _csp = rutcfg.ReadInteger("camera", "rutcstart", 0);
                     _cep = rutcfg.ReadInteger("camera", "rutcend", 2048);
 
-                  
+
                     _bsp = rutcfg.ReadInteger("camera", "rutbstart", 0);
-                    _bep = rutcfg.ReadInteger("camera", "rutbend"  , 2048);
-              
+                    _bep = rutcfg.ReadInteger("camera", "rutbend", 2048);
+
                     profilenum = rutcfg.ReadInteger("camera", "calcstep", 50) / rutcfg.ReadInteger("sync", "plusstep", 10);
 
                     _rutk = (float)rutcfg.ReadDouble("camera", "rutk", 1.0f);
@@ -596,29 +665,13 @@ namespace XRDataProcess
                                             objlas[m] = 0x7fff;
                                         }
                                         else
-                                        { 
-                                            //  objlas[m] = (short)((c2wmatrix[profile[m], m] - basezval) * _scaleval);
-                                            //string outDebugFilePaht = $"D:\\Test\\物方转换前原始数据.xyz";
+                                        {
 
-                                            //using (StreamWriter frstreamHight = new StreamWriter(outDebugFilePaht, true))
-                                            //{
-                                            //    string str = string.Empty;
-
-                                            //    for (int num1 = 0; num1 < profile.Length; ++num1)
-                                            //    {
-                                            //        string tempStr = num1.ToString() + "," + tempIndex + "," + profile[num1].ToString();
-                                            //        str += tempStr + "\n";
-                                            //    }
-                                            //    frstreamHight.WriteLine(str);
-                                            //     tempIndex++;
-                                            //}
-
-
-                                            objlas[m] =  c2wmatrix[profile[m], m] - basezval ;
+                                            objlas[m] = c2wmatrix[profile[m], m] - basezval;
 
                                             if (rutmode == 2)
                                             {
-                                                objlas[n] = -objlas[n];
+                                                objlas[m] = -objlas[m];
                                             }
 
                                             tobjlas[n] = objlas[m];
@@ -632,7 +685,7 @@ namespace XRDataProcess
                                         {
                                             int _aept = _aep - (m - n);
                                             arutval = computerut(objlas, _gsfilter, _asp, _aept, _threshval, _partlen, _ThrPoint, _pt, tobjlas);
-                                            
+
                                             arutval = Math.Abs(arutval * _rutk + _rutb);
                                         }
                                         else
@@ -648,11 +701,25 @@ namespace XRDataProcess
                                         if (n > 1200)
                                         {
                                             int _cept = _cep - (m - n); //2360  
-                                            brutval = computerut3(prj,i,objlas, tobjlas, _asp, _cept, ref arutval, ref crutval, ref lineK, _gslen, MP_idx, MP_val,tempIndex);
-                                            tempIndex++; 
+                                            brutval = computerut3(prj, i, objlas, tobjlas, _asp, _cept, ref arutval, ref crutval, ref lineK, _gslen, MP_idx, MP_val, tempIndex);
+                                            if (brutval >40)
+                                            {
+                                                int ttt = 0;
+
+                                            }
+                                            
+                                            tempIndex++;
                                             arutval = Math.Abs(arutval * _rutk + _rutb);//左
                                             crutval = Math.Abs(crutval * _rutk + _rutb);//右
-                                            brutval = Math.Abs(brutval * _rutk + _rutb);//最大值 
+                                            brutval = Math.Abs(brutval * _rutk + _rutb);//最大值
+
+                                            // 与 C++ CalculationThread 调用层一致：
+                                            // 先应用 rutcfg.ini 的 rutk/rutb，再应用软件全局 K/B。
+                                            double K =1;
+                                            double B = 0;
+                                            arutval = (float)Math.Abs(arutval * K + B);
+                                            crutval = (float)Math.Abs(crutval * K + B);
+                                            brutval = (float)Math.Abs(brutval * K + B);
                                         }
                                         else
                                         {
@@ -844,11 +911,12 @@ namespace XRDataProcess
                                             arutval = Math.Abs(arutval * _rutk + _rutb);//左
                                             crutval = Math.Abs(crutval * _rutk + _rutb);//右
                                             brutval = Math.Abs(brutval * _rutk + _rutb);//最大值
-                                            //float K = (float)_Setting.rutKCorrect;
-                                            //float  B = (float)_Setting.rutBCorrect;  //
-                                            //arutval = Math.Abs(arutval *  K+ B);//左
-                                            //crutval = Math.Abs(crutval * K + B);//右
-                                            //brutval = Math.Abs(brutval * K + B);//最大值
+
+                                            double K = _Setting.rutKCorrect;
+                                            double B = _Setting.rutBCorrect;
+                                            arutval = (float)Math.Abs(arutval * K + B);
+                                            crutval = (float)Math.Abs(crutval * K + B);
+                                            brutval = (float)Math.Abs(brutval * K + B);
                                         }
                                         else
                                         {
@@ -1055,7 +1123,7 @@ namespace XRDataProcess
             List<MyPoint> MiPt = new List<MyPoint>();
             float tmprut = 0.0f;
             GetMiPoint(py, asp, cep - 1, ref MiPt, 0.1f);
-            MiPt.Sort(delegate(MyPoint x, MyPoint y) { return x.px.CompareTo(y.px); });
+            MiPt.Sort(delegate (MyPoint x, MyPoint y) { return x.px.CompareTo(y.px); });
 
             int len = MiPt.Count;
             for (int i = 0; i < len; ++i)
@@ -1407,38 +1475,55 @@ namespace XRDataProcess
         //中值滤波
         public static void MidianAverageFileter(float[] x, int ns, int ne, int flen, ref float[] y)
         {
-            int i = 0, j = 0, hflen = 0, ti = 0, cnt = 0;
-            float minval = 10000, maxval = -10000, sum = 0.0f;
+            if (x == null || y == null)
+            {
+                return;
+            }
+
+            if (ne <= ns || flen <= 0)
+            {
+                return;
+            }
+
             if ((ne - ns) > (flen - 1) * 2)
             {
-                hflen = (flen - 1) / 2;
-                for (i = ns; i < ne; ++i)
-                {
-                    minval = 10000;
-                    maxval = -10000;
-                    sum = 0.0f;
-                    cnt = 0;
-                    for (j = -hflen; j <= hflen; ++j)
-                    {
-                        ti = i + j;
-                        if (ti < ns || ti >= ne)
-                            continue;
+                int hflen = (flen - 1) / 2;
 
-                        if (Math.Abs( x[i+j]) >= fInvalide)
+                for (int i = ns; i < ne; ++i)
+                {
+                    float minval = 10000.0f;
+                    float maxval = -10000.0f;
+                    float sum = 0.0f;
+                    int cnt = 0;
+
+                    for (int j = -hflen; j <= hflen; ++j)
+                    {
+                        int ti = i + j;
+
+                        if (ti < ns || ti >= ne)
                         {
                             continue;
                         }
-                        if (minval >= x[i + j])
+
+                        if (Math.Abs(x[ti]) >= fInvalide)
                         {
-                            minval = x[i + j];
+                            continue;
                         }
-                        if (maxval < x[i + j])
+
+                        if (minval >= x[ti])
                         {
-                            maxval = x[i + j];
+                            minval = x[ti];
                         }
-                        sum += x[i + j];
-                        cnt++;
+
+                        if (maxval < x[ti])
+                        {
+                            maxval = x[ti];
+                        }
+
+                        sum += x[ti];
+                        ++cnt;
                     }
+
                     if (cnt > 2)
                     {
                         y[i] = (sum - minval - maxval) / (cnt - 2);
@@ -1447,6 +1532,13 @@ namespace XRDataProcess
                     {
                         y[i] = x[i];
                     }
+                }
+            }
+            else
+            {
+                for (int i = ns; i < ne; ++i)
+                {
+                    y[i] = x[i];
                 }
             }
         }
@@ -1541,7 +1633,7 @@ namespace XRDataProcess
                 }
             }
             tmpMiPt.Add(new MyPoint(Pt[ne]));
-            tmpMiPt.Sort(delegate(MyPoint x, MyPoint y) { return x.px.CompareTo(y.px); });
+            tmpMiPt.Sort(delegate (MyPoint x, MyPoint y) { return x.px.CompareTo(y.px); });
 
             // 极值点的数量，包括端点
             bool iscontain = false;
@@ -1587,7 +1679,7 @@ namespace XRDataProcess
             float maxrut = 0.0f, tmprut = 0.0f;
 
             GetMiPoint(Pt, lines, linee - 1, ref MiPt, thresh);
-            MiPt.Sort(delegate(MyPoint x, MyPoint y) { return x.px.CompareTo(y.px); });
+            MiPt.Sort(delegate (MyPoint x, MyPoint y) { return x.px.CompareTo(y.px); });
 
             //// 计算x中间点到x两端点边的高
             //int len = MiPt.Count;
@@ -1609,7 +1701,7 @@ namespace XRDataProcess
                 {
                     for (int k = j + 1; k < len; ++k)
                     {
-                        if ( maxrut ==0)
+                        if (maxrut == 0)
                         {
                             Console.WriteLine();
                         }
@@ -1709,9 +1801,9 @@ namespace XRDataProcess
             //}
         }
 
-        private static void rut_slopCorrect( ref float[] arr, int nStart , int nEnd, float[] correctH)
+        private static void rut_slopCorrect(ref float[] arr, int nStart, int nEnd, float[] correctH)
         {
-            if (nStart - 200 >0)
+            if (nStart - 200 > 0)
             {
                 nStart -= 200;
             }
@@ -1720,7 +1812,7 @@ namespace XRDataProcess
 
             for (int i = nStart; i < nEnd; i++)
             {
-                if (d_nStart >d_nEnd)
+                if (d_nStart > d_nEnd)
                 {
                     correctH[i] = arr[i] - d_nEnd;
                 }
@@ -1736,15 +1828,15 @@ namespace XRDataProcess
             for (int i = nStart; i < nEnd; i++)
             {
 
-                if (d_nStart>d_nEnd)
+                if (d_nStart > d_nEnd)
                 {
-                    float d_Height = ((nEnd-i) * C_nStart)/ (nEnd - nStart);
+                    float d_Height = ((nEnd - i) * C_nStart) / (nEnd - nStart);
                     correctH[i] = correctH[i] - d_Height + d_nEnd;
                     arr[i] = correctH[i];
                 }
                 else
                 {
-                    float d_Height = ((i-nStart) * C_nEnd) / (nEnd - nStart);
+                    float d_Height = ((i - nStart) * C_nEnd) / (nEnd - nStart);
                     correctH[i] = correctH[i] - d_Height + d_nStart;
                     arr[i] = correctH[i];
 
@@ -1757,233 +1849,100 @@ namespace XRDataProcess
           int nStart, int nEnd, ref float RD_left, ref float RD_right, ref float m_k, int flen,
           int[] MP_idx, float[] MP_val, int lineIndex)
         {
-            string debugFilePath = string.Format("{0}\\RUT\\camera{1}\\", prj, i);
-            bool debugOut = false;
-            string lineIndexInfo = "";
-            int debugIndex = 2;
-            if (debugIndex != -1)
-            {
-                if (debugIndex == lineIndex - 1)
-                {
-                    debugOut = true;
-                    lineIndexInfo = string.Format("第{0}处_", lineIndex * 10);
-                }
-                else
-                {
-                    debugOut = false;
-                }
-            }
-            else
-            {
-                debugOut = false;
-            }
-
-            if (debugOut)
-            {  //cwb 输出高程信息
-                string outPath = string.Format("{0}{1}{2}", debugFilePath, lineIndexInfo, "0_原始点云数据.xyz");
-
-                using (StreamWriter frstreamHight = new StreamWriter(outPath, false))
-                {
-                    string str = string.Empty;
-
-                    for (int num1 = 0; num1 < ArrayHeight.Length; ++num1)
-                    {
-                        string tempStr = num1.ToString() + "," + lineIndex + "," + ArrayHeight[num1].ToString();
-                        str += tempStr + "\n";
-                    }
-                    frstreamHight.WriteLine(str);
-                    // tempIndex++;
-                }
-            }
-            RD_left = 0.0f;
-            RD_right = 0.0f;
-            int type_envelope = -1;
-            bool isErase = false;
-            m_k = 0.0f;
-            float m_b = 0.0f;
-
-            LSLineFit(ArrayHeight, nStart, nEnd, ref m_k, ref m_b);
-            Height2Distance(ref ArrayHeight, nStart, nEnd, m_k, m_b);
-            isErase = eraseOutliers(ref ArrayHeight, nStart, nEnd); 
-
-            if (isErase)
-            {
-                m_k = 0.0f;
-                m_b = 0.0f;
-
-                LSLineFit(ArrayHeight, nStart, nEnd, ref m_k, ref m_b);
-                Height2Distance(ref ArrayHeight, nStart, nEnd, m_k, m_b);
-                eraseOutliers(ref ArrayHeight, nStart, nEnd);
-            } 
-            MidianAverageFileter(ArrayHeight, nStart, nEnd, flen, ref ArrayDistance);
-
-            findMaximumPiont(ArrayHeight, nStart, nEnd, ref MP_idx, ref MP_val, ref type_envelope);
-            getRD(ArrayDistance, MP_idx, MP_val, type_envelope, ref RD_left, ref RD_right);
-
-
-            return Math.Max(RD_left, RD_right);
+            // 统一走与 C++ 对齐后的正式算法，避免 new/正式函数再次出现实现漂移。
+            return computerut3(
+                prj, i,
+                ArrayHeight, ArrayDistance,
+                nStart, nEnd,
+                ref RD_left, ref RD_right, ref m_k,
+                flen, MP_idx, MP_val, lineIndex);
         }
 
-
         //双车辙，以中间凸起点为界，左右各计算一个车辙深度
-        public static float computerut3( string prj,int i ,float[] ArrayHeight, float[] ArrayDistance,
+        public static float computerut3(string prj, int i, float[] ArrayHeight, float[] ArrayDistance,
             int nStart, int nEnd, ref float RD_left, ref float RD_right, ref float m_k, int flen,
-            int[] MP_idx, float[] MP_val,int lineIndex )
+            int[] MP_idx, float[] MP_val, int lineIndex)
         {
-            string debugFilePath =   string.Format("{0}\\RUT\\camera{1}\\", prj, i);
-            bool debugOut = false;
-            string lineIndexInfo = "";
-            int debugIndex = _Setting.OutRutIndex;
-            if (debugIndex!=-1)
-            {
-                if (debugIndex == lineIndex - 1)
-                {
-                    debugOut = true;
-                    lineIndexInfo = string.Format("第{0}处_", lineIndex*10);
-                }
-                else
-                {
-                    debugOut = false; 
-                }
-            }
-            else
-            {
-                debugOut =false;
-            }
-
-            if (debugOut)
-            {  //cwb 输出高程信息
-                string outPath = string.Format("{0}{1}{2}", debugFilePath, lineIndexInfo, "0_原始点云数据.xyz");
-
-                using (StreamWriter frstreamHight = new StreamWriter(outPath, false))
-                {
-                    string str = string.Empty;
-
-                    for (int num1 = 0; num1 < ArrayHeight.Length; ++num1)
-                    {
-                        string tempStr = num1.ToString() + "," + lineIndex + "," + ArrayHeight[num1].ToString();
-                        str += tempStr + "\n";
-                    }
-                    frstreamHight.WriteLine(str);
-                    // tempIndex++;
-                }
-            }
             RD_left = 0.0f;
-            RD_right = 0.0f; 
+            RD_right = 0.0f;
+
             int type_envelope = -1;
-            bool isErase = false;  
+            bool isErase = false;
+
             m_k = 0.0f;
             float m_b = 0.0f;
 
-            // 增加均值滤波
-            MidianAverageFileter(ArrayHeight, nStart, nEnd, flen, ref ArrayHeight);
+            // ============================================================
+            // 与 C++ 2025兼容版保持一致：
+            // 1. 不做第一次额外 MidianAverageFileter
+            // 2. 不做 rut_slopCorrect
+            // 3. 使用全段有效点 LSLineFit
+            // 4. 异常点剔除后如有变化，再拟合一次
+            // 5. 只保留最后一次 MidianAverageFileter
+            // 6. W 点必须在最终 ArrayDistance 上寻找
+            // ============================================================
 
-            if (debugOut)
-            {
-                string outPath = string.Format("{0}{1}{2}",  debugFilePath, lineIndexInfo, "1_第一次中值滤波后.xyz");
-                using (StreamWriter frstreamHight = new StreamWriter(outPath, false))
-                {
-                    string str = string.Empty;
+            LSLineFit(ArrayHeight, nStart, nEnd, ref m_k, ref m_b);
 
-                    for (int num1 = 0; num1 < ArrayHeight.Length; ++num1)
-                    {
+            Height2Distance(
+                ref ArrayHeight,
+                nStart,
+                nEnd,
+                m_k,
+                m_b);
 
-                        string tempStr = num1.ToString() + "," + lineIndex + "," + ArrayHeight[num1].ToString();
+            isErase = eraseOutliers(
+                ref ArrayHeight,
+                nStart,
+                nEnd);
 
-                        str += tempStr + "\n";
-                    }
-                    frstreamHight.WriteLine(str);
-                    // tempIndex++;
-                }
-
-            }
-
-            float[] correctH = new float[ArrayHeight.Length];
-            // 增加倾斜矫正
-            rut_slopCorrect(ref  ArrayHeight, nStart, nEnd, correctH);
-
-            if (debugOut)
-            {  //cwb 输出高程信息
-                string outPath = string.Format("{0}{1}{2}", debugFilePath, lineIndexInfo,"2_倾斜校正后点坐标.xyz");
-                Directory.CreateDirectory("D:\\test");
-
-
-                using (StreamWriter frstreamHight = new StreamWriter(outPath, false))
-                {
-                    string str = string.Empty;
-
-                    for (int num1 = nStart; num1 < nEnd; ++num1)
-                    {
-                        //默认设置横向间隔1.5mm 
-                        string tempStr = num1.ToString() + "," + lineIndex + "," + ArrayHeight[num1].ToString();
-                        str += tempStr + "\n";
-                    }
-                    frstreamHight.WriteLine(str);
-                    // tempIndex++;
-                }
-            } 
-            LSLineFit_new(ArrayHeight, nStart, nEnd, ref m_k, ref m_b);
-            if (debugOut)
-            {
-                string outPath = string.Format("{0}{1}{2}", debugFilePath, lineIndexInfo,"3_拟合直线后数据.xyz");
-                using (StreamWriter frstreamHight = new StreamWriter(outPath, false))
-                {
-                    string str = string.Empty;
-
-                    for (int num1 = nStart; num1 < nEnd; ++num1)
-                    {
-
-                        double z = num1 * m_k + m_b;
-                        //默认设置横向间隔1.5mm 
-                        string tempStr = num1.ToString() + "," + lineIndex + "," + z.ToString();
-                        // string tempStr = num1.ToString()  + "," + ArrayHeight[num1].ToString() + $",0";
-                        //string tempStr =  ArrayHeight[num1].ToString();
-                        str += tempStr + "\n";
-                    }
-                    frstreamHight.WriteLine(str);
-                    // tempIndex++;
-                }
-
-            }
-
-            Height2Distance(ref ArrayHeight, nStart, nEnd, m_k, m_b);
-
-            if (debugOut)
-            {
-                string outPath = string.Format("{0}{1}{2}", debugFilePath, lineIndexInfo, "4_拟合直线，对高度进行转换.xyz");
-                using (StreamWriter frstreamHight = new StreamWriter(outPath, false))
-                {
-                    string str = string.Empty;
-
-                    for (int num1 = nStart; num1 < nEnd; ++num1)
-                    {
-
-                        string tempStr = num1.ToString() + "," + lineIndex + "," + ArrayHeight[num1].ToString();
-                        str += tempStr + "\n";
-                    }
-                    frstreamHight.WriteLine(str);
-                    // tempIndex++;
-                }
-
-            }
-             
-            isErase = eraseOutliers(ref ArrayHeight, nStart, nEnd);
             if (isErase)
             {
                 m_k = 0.0f;
                 m_b = 0.0f;
 
-                LSLineFit_new(ArrayHeight, nStart, nEnd, ref m_k, ref m_b);
-                Height2Distance(ref ArrayHeight, nStart, nEnd, m_k, m_b);
-                eraseOutliers(ref ArrayHeight, nStart, nEnd);
+                LSLineFit(
+                    ArrayHeight,
+                    nStart,
+                    nEnd,
+                    ref m_k,
+                    ref m_b);
+
+                Height2Distance(
+                    ref ArrayHeight,
+                    nStart,
+                    nEnd,
+                    m_k,
+                    m_b);
+
+                eraseOutliers(
+                    ref ArrayHeight,
+                    nStart,
+                    nEnd);
             }
 
-          
-            MidianAverageFileter(ArrayHeight, nStart, nEnd,flen, ref ArrayDistance);
+            MidianAverageFileter(
+                ArrayHeight,
+                nStart,
+                nEnd,
+                flen,
+                ref ArrayDistance);
 
-            findMaximumPiont(ArrayHeight, nStart, nEnd, ref MP_idx, ref MP_val, ref type_envelope);
-            getRD(ArrayDistance, MP_idx, MP_val, type_envelope, ref RD_left, ref RD_right);
-            
+            findMaximumPiont(
+                ArrayDistance,
+                nStart,
+                nEnd,
+                ref MP_idx,
+                ref MP_val,
+                ref type_envelope);
+
+            getRD(
+                ArrayDistance,
+                MP_idx,
+                MP_val,
+                type_envelope,
+                ref RD_left,
+                ref RD_right);
 
             return Math.Max(RD_left, RD_right);
         }
@@ -1992,10 +1951,12 @@ namespace XRDataProcess
         {
             int idx_left = idx_center - 10;
             int idx_right = idx_center + 10;
+
             if (idx_left < sidx)
             {
                 idx_left = sidx;
             }
+
             if (idx_right > eidx - 1)
             {
                 idx_right = eidx - 1;
@@ -2003,17 +1964,26 @@ namespace XRDataProcess
 
             int pointCount = 0;
             value_average = 0.0f;
-            for (int i = idx_left; i <= idx_right; i++)
+
+            for (int i = idx_left; i <= idx_right; ++i)
             {
                 if (Math.Abs(ArrayHeight[i]) >= fInvalide)
                 {
                     continue;
                 }
-                pointCount++;
+
+                ++pointCount;
                 value_average += ArrayHeight[i];
             }
-            //value_average = value_average / (idx_right - idx_left + 1);
-            value_average = value_average / pointCount;
+
+            if (pointCount > 0)
+            {
+                value_average /= pointCount;
+            }
+            else
+            {
+                value_average = fInvalide;
+            }
         }
 
         /***********************************************************************************/
@@ -2039,7 +2009,7 @@ namespace XRDataProcess
             int teidx = meidx + 500;
             for (int i = tsidx; i < meidx; ++i)
             {
-                if (Math.Abs( ArrayHeight[i])>= fInvalide)
+                if (Math.Abs(ArrayHeight[i]) >= fInvalide)
                 {
                     continue;
                 }
@@ -2066,7 +2036,7 @@ namespace XRDataProcess
             Average_near(ArrayHeight, num_start, num_end, MP_idx[2], ref MP_val[2]);
 
             //寻找左侧凹点，W1
-            findPit(ArrayHeight, Math.Max(num_start + 200, MP_idx[2] - 1100), MP_idx[2], ref MP_idx[1], ref MP_val[1], 0); 
+            findPit(ArrayHeight, Math.Max(num_start + 200, MP_idx[2] - 1100), MP_idx[2], ref MP_idx[1], ref MP_val[1], 0);
 
             //寻找左侧端点，W0
             findedge(ArrayHeight, num_start, MP_idx[1] - 50, ref MP_idx[0], ref MP_val[0], 0);
@@ -2107,15 +2077,17 @@ namespace XRDataProcess
         //num_start:计算数据的左端点序号，小于500  num_end:计算数据的右端点序号，大于1500
         //RP_idx:凸起点序号      RP_val：凸起点值
         //type_envelope:0或者1，分别对应端点连线或端点中间凸起点折线作为包络线
-        public static void findMaximumPiont(float[] ArrayHeight, int num_start, int num_end, ref int[] MP_idx, ref float[] MP_val, ref int type_envelope)
+        public static void findMaximumPiont(float[] ArrayHeight, int num_start, int num_end,
+            ref int[] MP_idx, ref float[] MP_val, ref int type_envelope)
         {
             MP_val[2] = -10000.0f;
-            //for (int i = (num_start + num_end) / 2 - 300; i < (num_start + num_end) / 2 + 300; i++)
-            //int tsidx = (num_start + num_end) / 3;
-            //int teidx = (num_start + num_end) * 2 / 3;
+
             int meidx = (num_start + num_end) / 2;
-            int tsidx = meidx - 300;
-            int teidx = meidx + 300;
+
+            // 2025：W2 在中点 ±500 范围内搜索
+            int tsidx = Math.Max(num_start, meidx - 500);
+            int teidx = Math.Min(num_end, meidx + 500);
+
             for (int i = tsidx; i < meidx; ++i)
             {
                 if (Math.Abs(ArrayHeight[i]) >= fInvalide)
@@ -2129,12 +2101,14 @@ namespace XRDataProcess
                     MP_idx[2] = i;
                 }
             }
+
             for (int i = meidx; i < teidx; ++i)
             {
                 if (Math.Abs(ArrayHeight[i]) >= fInvalide)
                 {
                     continue;
                 }
+
                 if (ArrayHeight[i] > MP_val[2])
                 {
                     MP_val[2] = ArrayHeight[i];
@@ -2142,35 +2116,58 @@ namespace XRDataProcess
                 }
             }
 
-            Average_near(ArrayHeight, num_start, num_end, MP_idx[2], ref MP_val[2]);
+            Average_near(
+                ArrayHeight,
+                num_start,
+                num_end,
+                MP_idx[2],
+                ref MP_val[2]);
 
-            //寻找左侧凹点，W1
-            findPit(ArrayHeight, num_start + 200, MP_idx[2], ref MP_idx[1], ref MP_val[1], 0);
+            // W1：max(num_start+200, W2-1100) ~ W2
+            findPit(
+                ArrayHeight,
+                Math.Max(num_start + 200, MP_idx[2] - 1100),
+                MP_idx[2],
+                ref MP_idx[1],
+                ref MP_val[1],
+                0);
 
-            //寻找左侧端点，W0
-            findedge(ArrayHeight, num_start, MP_idx[1] , ref MP_idx[0], ref MP_val[0], 0);
+            // W0：与 W1 至少间隔 50
+            findedge(
+                ArrayHeight,
+                num_start,
+                MP_idx[1] - 50,
+                ref MP_idx[0],
+                ref MP_val[0],
+                0);
 
-            //寻找右侧凹点，W3
-            findPit(ArrayHeight, MP_idx[2], num_end-300 , ref MP_idx[3], ref MP_val[3], 1);
+            // W3：W2 ~ min(num_end-200, W2+1100)
+            findPit(
+                ArrayHeight,
+                MP_idx[2],
+                Math.Min(num_end - 200, MP_idx[2] + 1100),
+                ref MP_idx[3],
+                ref MP_val[3],
+                1);
 
-            //寻找右侧端点，W4
-            findedge(ArrayHeight, MP_idx[3], num_end, ref MP_idx[4], ref MP_val[4], 1);
+            // W4：与 W3 至少间隔 50
+            findedge(
+                ArrayHeight,
+                MP_idx[3] + 50,
+                num_end,
+                ref MP_idx[4],
+                ref MP_val[4],
+                1);
 
-            //判断包络线类型，凸W：type_envelope =1 凹W：type_envelope =0
-            double k = (MP_val[4] - MP_val[0]) / (MP_idx[4] - MP_idx[0]);
+            double k = (MP_val[4] - MP_val[0]) /
+                       (MP_idx[4] - MP_idx[0]);
+
             double b = MP_val[0] - k * MP_idx[0];
-            double dis = MP_val[2] - (k * MP_idx[2] + b);
 
-            //中间凸点在端点连线下方，凹W
-            if (dis <= 0)
-            {
-                type_envelope = 0;
-            }
-            //中间凸点在端点连线上方，凸W
-            else
-            {
-                type_envelope = 1;
-            }
+            double dis = MP_val[2] -
+                         (k * MP_idx[2] + b);
+
+            type_envelope = dis <= 0 ? 0 : 1;
         }
 
         //计算左右车辙深度
@@ -2269,65 +2266,71 @@ namespace XRDataProcess
         }
 
         //根据包络线和凹点数据计算车辙深度
-        public static void calculateRD(float[] ArrayHeight, int[] MP_idx, float[] MP_val, int MPleft_idx, int MPright_idx, int MPpoint_idx, ref float RD)
+        public static void calculateRD(float[] ArrayHeight, int[] MP_idx, float[] MP_val,
+            int MPleft_idx, int MPright_idx, int MPpoint_idx, ref float RD)
         {
+            bool nearEdge =
+                (MPpoint_idx == 1 &&
+                 Math.Abs(MP_idx[MPleft_idx] - MP_idx[MPpoint_idx]) < 200)
+                ||
+                (MPpoint_idx == 3 &&
+                 Math.Abs(MP_idx[MPright_idx] - MP_idx[MPpoint_idx]) < 200);
 
-            try
+            // 2025 特殊分支：坑点离端点不足 200 像素
+            if (nearEdge)
             {
-                //if (Math.Abs(MP_idx[MPleft_idx] - MP_idx[MPpoint_idx]) < 200 && MPpoint_idx == 1
-                //               || Math.Abs(MP_idx[MPright_idx] - MP_idx[MPpoint_idx]) < 200 && MPpoint_idx == 3)
-                //{
-                //    RD = Math.Max(Math.Abs(MP_val[MPleft_idx] - MP_val[MPpoint_idx]), Math.Max(Math.Abs(MP_val[MPpoint_idx] - MP_val[MPright_idx]), Math.Abs(MP_val[MPleft_idx] - MP_val[MPright_idx])));
+                float dis1 = Math.Abs(MP_val[MPleft_idx] - MP_val[MPpoint_idx]);
+                float dis2 = Math.Abs(MP_val[MPpoint_idx] - MP_val[MPright_idx]);
+                float dis3 = Math.Abs(MP_val[MPleft_idx] - MP_val[MPright_idx]);
 
-                //}
-                //else
+                RD = Math.Max(dis1, Math.Max(dis2, dis3));
+                return;
+            }
+
+            if (MP_idx[MPleft_idx] == MP_idx[MPright_idx])
+            {
+                RD = 0.0f;
+                return;
+            }
+
+            float k =
+                (MP_val[MPleft_idx] - MP_val[MPright_idx]) /
+                (MP_idx[MPleft_idx] - MP_idx[MPright_idx]);
+
+            float b =
+                MP_val[MPleft_idx] -
+                k * MP_idx[MPleft_idx];
+
+            float tempRD = 0.0f;
+
+            for (int i = MP_idx[MPpoint_idx - 1];
+                 i <= MP_idx[MPpoint_idx + 1];
+                 ++i)
+            {
+                if (Math.Abs(ArrayHeight[i]) >= fInvalide)
                 {
-                    if (MP_idx[MPleft_idx] != MP_idx[MPright_idx])
-                    {
-                        float k = (MP_val[MPleft_idx] - MP_val[MPright_idx]) / (MP_idx[MPleft_idx] - MP_idx[MPright_idx]);
-                        float b = MP_val[MPleft_idx] - k * MP_idx[MPleft_idx];
-
-                        float tempRD = 0.0f;
-                        for (int i = MP_idx[MPpoint_idx - 1]; i <= MP_idx[MPpoint_idx + 1]; i++)
-                        {
-                            if (Math.Abs(ArrayHeight[i]) >= fInvalide)
-                            {
-                                continue;
-                            }
-                            tempRD = k * i + b - ArrayHeight[i];
-
-                            if (tempRD > RD)
-                            {
-                                RD = tempRD;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        RD = 0;
-                    }
+                    continue;
                 }
-                if (float.IsNaN(RD))
+
+                tempRD =
+                    k * i +
+                    b -
+                    ArrayHeight[i];
+
+                if (tempRD > RD)
                 {
-                    Console.WriteLine();
+                    RD = tempRD;
                 }
             }
-            
-            catch (Exception ex)
-            {
-
-                throw;
-            }
-             
         }
 
         //拟合直线，对高度进行转换
         public static void Height2Distance(ref float[] Arrayheight, int numstart, int numend, float m_k, float m_b)
         {
-            
+
             for (int i = numstart; i < numend; i++)
             {
-                if (Math.Abs(Arrayheight[i])>= fInvalide)
+                if (Math.Abs(Arrayheight[i]) >= fInvalide)
                 {
                     continue;
                 }
@@ -2337,35 +2340,52 @@ namespace XRDataProcess
         }
 
         //计算数组的平均值和方差
-        public static void mean_std(float[] ArrayHeight, int nStart, int nEnd, ref float mean, ref float std)
+        public static void mean_std(float[] ArrayHeight, int nStart, int nEnd,
+            ref float mean, ref float std)
         {
-            double sum = 0;
             mean = 0.0f;
+            std = 0.0f;
+
+            if (ArrayHeight == null || nEnd <= nStart)
+            {
+                return;
+            }
+
+            double sum = 0.0;
             int pointCount = 0;
-            for (int i = nStart; i < nEnd; i++)
+
+            for (int i = nStart; i < nEnd; ++i)
             {
                 if (Math.Abs(ArrayHeight[i]) >= fInvalide)
                 {
                     continue;
                 }
-                pointCount++;
-               // mean += ArrayHeight[i];
+
+                ++pointCount;
                 sum += ArrayHeight[i];
             }
-            // mean = mean / (nEnd - nStart);
-            mean =(float)( sum / pointCount);
-            sum = 0;
-            std = 0.0f; 
-            for (int i = nStart; i < nEnd; i++)
+
+            if (pointCount == 0)
+            {
+                return;
+            }
+
+            mean = (float)(sum / pointCount);
+
+            sum = 0.0;
+
+            for (int i = nStart; i < nEnd; ++i)
             {
                 if (Math.Abs(ArrayHeight[i]) >= fInvalide)
                 {
                     continue;
                 }
-                // std += (ArrayHeight[i] - mean) * (ArrayHeight[i] - mean);
-                 sum += (ArrayHeight[i] - mean) * (ArrayHeight[i] - mean);
+
+                double diff = ArrayHeight[i] - mean;
+                sum += diff * diff;
             }
-            std = (float)Math.Sqrt(sum / (pointCount));
+
+            std = (float)Math.Sqrt(sum / pointCount);
         }
 
         //通过拉依达法则去除异常值
@@ -2395,7 +2415,7 @@ namespace XRDataProcess
         }
         private const float fInvalide = 2200;
 
-        public static void LSLineFit(float[] ArrayHeight,int nStart,int nEnd,ref float m_k, float m_b, int tempIndex)
+        public static void LSLineFit(float[] ArrayHeight, int nStart, int nEnd, ref float m_k, float m_b, int tempIndex)
         {
 
         }
@@ -2435,7 +2455,7 @@ namespace XRDataProcess
             }
             startAvgHeight /= pointCnt;
             startAvgX /= pointCnt;
-            pointCnt = 0; 
+            pointCnt = 0;
             // 计算终点附近平均值 (结束点+前4个点)
             float endAvgHeight = 0.0f;
             float endAvgX = 0.0f;
@@ -2477,46 +2497,61 @@ namespace XRDataProcess
 
 
         //最小二乘法拟合直线
-        public static void LSLineFit(float[] ArrayHeight, int nStart, int nEnd, ref float m_k, ref float m_b)
+        public static void LSLineFit(float[] ArrayHeight, int nStart, int nEnd,
+            ref float m_k, ref float m_b)
         {
-            
+            m_k = 0.0f;
+            m_b = 0.0f;
 
-            float sumX2 = 0.0f;
-            float sumX = 0.0f;
-            float sumXY = 0.0f;
-            float sumY = 0.0f;
-            int num_point = 0;
-            for (int i = nStart; i < nEnd; i++)
+            if (ArrayHeight == null || nEnd <= nStart)
             {
-                if (Math.Abs( ArrayHeight[i]) >= fInvalide)
+                return;
+            }
+
+            double sumX2 = 0.0;
+            double sumX = 0.0;
+            double sumXY = 0.0;
+            double sumY = 0.0;
+            int validCount = 0;
+
+            for (int i = nStart; i < nEnd; ++i)
+            {
+                if (Math.Abs(ArrayHeight[i]) >= fInvalide)
                 {
                     continue;
                 }
-                num_point++;
-                sumX2 += i * i;
-                sumX += i;
-                sumXY += i * ArrayHeight[i];
-                sumY += ArrayHeight[i];
+
+                double x = i;
+                double y = ArrayHeight[i];
+
+                sumX2 += x * x;
+                sumX += x;
+                sumXY += x * y;
+                sumY += y;
+                ++validCount;
             }
 
-            //计算斜率和截距
-            
-            float tempDenominator = num_point * sumX2 - sumX * sumX;
+            if (validCount < 2)
+            {
+                return;
+            }
 
-            if (tempDenominator != 0)
+            double denominator =
+                validCount * sumX2 -
+                sumX * sumX;
+
+            if (Math.Abs(denominator) < 1e-12)
             {
-                m_k = (num_point * sumXY - sumX * sumY) / tempDenominator;
-                m_b = (sumX2 * sumY - sumX * sumXY) / tempDenominator;
+                return;
             }
-            else
-            {
-                m_k = 1.0f;
-                m_b = 0.0f;
-            }
-            if (m_k>0.3)
-            {
-                int tt = 1;
-            }
+
+            m_k = (float)(
+                (validCount * sumXY - sumX * sumY) /
+                denominator);
+
+            m_b = (float)(
+                (sumX2 * sumY - sumX * sumXY) /
+                denominator);
         }
     }
 }

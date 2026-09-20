@@ -102,94 +102,7 @@ namespace HNRoadFormatConverter
                 PR = PR100;
             }
 
-            double[] array = new double[27];
-            double[] array2 = new double[5];
-            double[] array3 = new double[5];
-            // 原算法（保留用于复核）：
-            // int num = (int)(0.25f / DX + 0.5f) + 1;
-            // float num2 = (float)(num - 1) * DX;
-            // num--;
-            // 当 DX=0.1 时，原逻辑等价于 (Src[i]-Src[i-3])/0.3，
-            // 但后续仍使用 ST100/PR100 做 0.1m 状态更新，输入步长与矩阵不匹配。
-            // 现统一为相邻 DX 采样点坡度：(Src[i]-Src[i-1])/DX。
-            int num = 1;
-            float num2 = DX;
-            if (Src.Length == 0 || Src.Length <= num)
-            {
-                return Points;
-            }
-            int num3 = (int)Math.Round(11.0 / (double)DX);
-            if (num3 >= Src.Length) //  
-            {
-                num3 = Src.GetLength(0) - 1;
-            }
-            array[num] = Src[num3];
-            array[0] = Src[0];
-            array3[0] = (array[num] - array[0]) / 11.0;
-            array3[1] = 0.0;
-            array3[2] = array3[0];
-            array3[3] = 0.0;
-            double num4 = 0.0;
-            int num5 = 1;
-            int num6 = 0;
-            double num8 = 0.0;
-
-           
-           
-            while (num5 < Src.Length)
-            {
-                do
-                {
-                    array[num] = Src[num5];
-                    if (num5 < num)
-                    {
-                        array[num5] = array[num];
-                    }
-                    num5++;
-                }
-
-                while (num5 <= num);
-                double num9 = (array[num] - array[0]) / (double)num2;
-                for (int i = 1; i <= num; i++)
-                {
-                    array[i - 1] = array[i];
-                }
-                for (int i = 0; i <= 3; i++)
-                {
-                    array2[i] = PR[i] * num9;
-                    for (int j = 0; j <= 3; j++)
-                    {
-                        array2[i] += ST[i, j] * array3[j];
-                    }
-                }
-                for (int i = 0; i <= 3; i++)
-                {
-                    array3[i] = array2[i];
-                }
-
-                num4 += Math.Abs(array2[0] - array2[2]);
-                num6++;
-                num8 = num4 / (double)num6;
-                // 本采样点的状态已累计完成后，按状态步数输出完整 IRI 段。
-                if (num6 == Count)
-                {
-
-                    // 添加IRI值
-                    Points.Add(num8);
- 
-                  
-
-                    // 重置计数器
-                    num4 = 0.0;
-                    num6 = 0;
-                }
-            }
-            if (num6 > 0)
-            {
-                Points.Add(num4 / (double)num6);
-            }
-            
-            return Points;
+            return CalculateIriLikeTwoDimensional(Src, DeltLen, Count, ST, PR);
 
 
         }
@@ -259,96 +172,68 @@ namespace HNRoadFormatConverter
                 PR = PR100;
             }
 
-            double[] array = new double[27];
-            double[] array2 = new double[5];
-            double[] array3 = new double[5];
-            // 原算法（保留用于复核）：
-            // int num = (int)(0.25f / DX + 0.5f) + 1;
-            // float num2 = (float)(num - 1) * DX;
-            // num--;
-            // 当 DX=0.1 时，原逻辑等价于 (Src[i]-Src[i-3])/0.3，
-            // 但后续仍使用 ST100/PR100 做 0.1m 状态更新，输入步长与矩阵不匹配。
-            // 现统一为相邻 DX 采样点坡度：(Src[i]-Src[i-1])/DX。
-            int num = 1;
-            float num2 = DX;
-            if (Src.Length == 0 || Src.Length <= num)
+            return CalculateIriLikeTwoDimensional(Src, DeltLen, Count, ST, PR);
+
+
+        }
+
+        /// <summary>
+        /// 与二维软件 MyIRIMTD_new.GenerateIRI_NEW 保持同一计算口径。
+        /// 0.1 m 采样使用 0.3 m 跨度坡度，并在 10 m 边界先结算前段。
+        /// </summary>
+        private static List<double> CalculateIriLikeTwoDimensional(
+            double[] source,
+            double deltaLength,
+            int pointsPerSegment,
+            double[,] stateMatrix,
+            double[] inputMatrix)
+        {
+            List<double> result = new List<double>();
+            int slopeStep = Math.Abs(deltaLength - 0.1) < 0.000001 ? 3 : 1;
+            if (source == null || source.Length <= slopeStep || pointsPerSegment <= 0)
             {
-                return Points;
+                return result;
             }
-            int num3 = (int)Math.Round(11.0 / (double)DX);
-            if (num3 >= Src.Length) //  
+
+            int initializeIndex = (int)Math.Round(11.0 / deltaLength);
+            initializeIndex = Math.Min(initializeIndex, source.Length - 1);
+            double initialSlope = (source[initializeIndex] - source[0]) / 11.0;
+            double[] oldState = new double[4] { initialSlope, 0.0, initialSlope, 0.0 };
+            double sum = 0.0;
+            int count = 0;
+
+            for (int index = slopeStep; index < source.Length; ++index)
             {
-                num3 = Src.GetLength(0) - 1;
-            }
-            array[num] = Src[num3];
-            array[0] = Src[0];
-            array3[0] = (array[num] - array[0]) / 11.0;
-            array3[1] = 0.0;
-            array3[2] = array3[0];
-            array3[3] = 0.0;
-            double num4 = 0.0;
-            int num5 = 1;
-            int num6 = 0;
-            double num8 = 0.0;
-
-
-
-            while (num5 < Src.Length)
-            {
-                do
+                // 二维软件在边界点计算前先输出已累计的前一段。
+                if (index % pointsPerSegment == 0 && count > 0)
                 {
-                    array[num] = Src[num5];
-                    if (num5 < num)
-                    {
-                        array[num5] = array[num];
-                    }
-                    num5++;
+                    result.Add(sum / count);
+                    sum = 0.0;
+                    count = 0;
                 }
 
-                while (num5 <= num);
-                double num9 = (array[num] - array[0]) / (double)num2;
-                for (int i = 1; i <= num; i++)
+                double slopeDistance = slopeStep * deltaLength;
+                double ysu = (source[index] - source[index - slopeStep]) / slopeDistance;
+                double[] state = new double[4];
+                for (int row = 0; row < 4; ++row)
                 {
-                    array[i - 1] = array[i];
-                }
-                for (int i = 0; i <= 3; i++)
-                {
-                    array2[i] = PR[i] * num9;
-                    for (int j = 0; j <= 3; j++)
+                    state[row] = inputMatrix[row] * ysu;
+                    for (int column = 0; column < 4; ++column)
                     {
-                        array2[i] += ST[i, j] * array3[j];
+                        state[row] += stateMatrix[row, column] * oldState[column];
                     }
                 }
-                for (int i = 0; i <= 3; i++)
-                {
-                    array3[i] = array2[i];
-                }
 
-                num4 += Math.Abs(array2[0] - array2[2]);
-                num6++;
-                num8 = num4 / (double)num6;
-                // 本采样点的状态已累计完成后，按状态步数输出完整 IRI 段。
-                if (num6 == Count)
-                {
-
-                    // 添加IRI值
-                    Points.Add(num8);
-
-
-
-                    // 重置计数器
-                    num4 = 0.0;
-                    num6 = 0;
-                }
+                sum += Math.Abs(state[0] - state[2]);
+                ++count;
+                oldState = state;
             }
-            if (num6 > 0)
+
+            if (count > 0)
             {
-                Points.Add(num4 / (double)num6);
+                result.Add(sum / count);
             }
-
-            return Points;
-
-
+            return result;
         }
     }
 }

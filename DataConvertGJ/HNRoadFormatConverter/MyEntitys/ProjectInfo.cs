@@ -17,7 +17,7 @@ namespace HNRoadFormatConverter.MyEntitys
     public class ProjectInfo
     {
         #region 工程参数
-        private bool m_readExcelResult = true;
+
         /// <summary>
         /// 道路方向 A:上行 B：下行
         /// </summary>
@@ -371,9 +371,9 @@ namespace HNRoadFormatConverter.MyEntitys
         /// <summary>
         /// 项目数据
         /// </summary>
-        public ProjectInfo(bool readExcelResult, string projectPath)
+        public ProjectInfo(string projectPath)
         {
-            this.m_readExcelResult = readExcelResult;
+
             this._PrjPath = projectPath;
             this.prj = projectPath;
             SetProjectInfo(projectPath);
@@ -1069,41 +1069,19 @@ namespace HNRoadFormatConverter.MyEntitys
         }
         private void GetConvertPath ()
         {
-            if (m_readExcelResult)
+            string[] paths = Directory.GetDirectories(this._PrjPath, "ConverSource");
+            if (paths.Length == 0)
             {
-                string[] paths = Directory.GetDirectories(this._PrjPath, "结果表格");
-                if (paths.Length == 0)
-                {
-                    MessageBox.Show($"{this._PrjPath}不具有二三维中间结果。\n请先使用[二三维内业数据处理软件/数据输出/计算国检中间数据]功能");
-                    Application.Exit();
-                }
-                Result3dExcelPath = paths.First();
-
-                (m_standard, m_drawType) = getStandardAndDrawType(Result3dExcelPath);
-
-                Result3dExcelPath = Path.Combine(Result3dExcelPath, m_standard.ToString() == "DegreeRoad2018" ? "等级公路 JTG H20-2018" : "低等级农村公路",
-                    m_drawType == 1 ? "自动化模式" : "人工模式");
+                MessageBox.Show($"{this._PrjPath}不具有国检转换中间数据文件夹 ConverSource，请先在内业数据处理软件中生成国检中间数据。");
+                Application.Exit();
             }
-            else
-            {
-                string[] paths = Directory.GetDirectories(this._PrjPath, "ConverSource");
-                if (paths.Length == 0)
-                {
-                    MessageBox.Show($"{this._PrjPath}不具有转换中间数据文件夹ConverSource请检查");
-                    Application.Exit();
-                }
-                string path = paths[0];
-                DirectoryInfo temp = new DirectoryInfo(path);
-                path = temp.GetDirectories().First().FullName;
-                ConvertSourcePath = path;
-                ConvertProName = Path.GetFileNameWithoutExtension(path);
-                DirectoryInfo directory = new DirectoryInfo(path);
-                ConvertPath = directory;
-            }
+            string path = paths[0];
+            DirectoryInfo temp = new DirectoryInfo(path);
+            path = temp.GetDirectories().First().FullName;
+            ConvertSourcePath = path;
+            ConvertProName = Path.GetFileNameWithoutExtension(path);
+            ConvertPath = new DirectoryInfo(path);
         }
-   
-
-
         private void Image2Mile(string ImgSource, int CamIdx, int ImgDis, string imgpath, string folderLastName = "Img")
         {
             //return;

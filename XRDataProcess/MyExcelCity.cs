@@ -461,6 +461,47 @@ namespace XRDataProcess
             return IRIRes && RutRes && MTDRes && GPSRes;
         }
 
+        /// <summary>
+        /// 按农村公路自动化表格格式导出城镇道路空间定位数据。
+        /// </summary>
+        public static void OutputAutoGPS(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, int disval)
+        {
+            string template = Path.Combine(System.Windows.Forms.Application.StartupPath, @"报表模板\城镇道路\自动化报表\空间定位数据.xlsx");
+            string destination = Path.Combine(path, string.Format("{0}_空间定位数据_{1}m.xlsx", prjdir.Name, disval));
+            MSExcel.Workbook workbook = excelApp.Workbooks.Open(template, ReadOnly: true);
+            try
+            {
+                MSExcel.Worksheet worksheet = workbook.Sheets["空间定位数据"] as MSExcel.Worksheet;
+                int count = _RoadPart.Count;
+                object[,] values = new object[count, 5];
+                for (int i = 0; i < count; ++i)
+                {
+                    values[i, 0] = (_RoadPart[i].mile * 0.001).ToString("f3");
+                    values[i, 1] = _GPSInfo[i]._longitude;
+                    values[i, 2] = _GPSInfo[i]._latitude;
+                    values[i, 3] = _GPSInfo[i]._elevation;
+                    values[i, 4] = "√";
+                }
+                if (count > 0)
+                {
+                    MSExcel.Range range = worksheet.get_Range(string.Format("A2:E{0}", count + 1));
+                    range.Value2 = values;
+                    GlobalExcel.SetBorderLine(range, 53);
+                    // 与农村公路表格一致，逆向工程按桩号升序输出，不改变全局排序设置。
+                    if (prjinfo._Direction < 0)
+                    {
+                        MSExcel.Range sortRange = worksheet.get_Range(string.Format("A2:A{0}", count + 1));
+                        GlobalExcel.ReflectionColnum(worksheet, range, sortRange);
+                    }
+                }
+                workbook.SaveAs(destination);
+            }
+            finally
+            {
+                workbook.Close(false);
+            }
+        }
+
         public static void OutputIRI(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, int disval)
         {
             string srcxls = string.Format(@"{0}\报表模板\城镇道路\路面平整度评价等级记录表.xlsx",
@@ -4085,7 +4126,8 @@ namespace XRDataProcess
             int len = roadpart.Count - 1, dlen = arrdis.Length;
             double irival = 0, tpcival = 0;
 
-            object[,] mxlist = new object[len,49];
+            // 模板新增 V、W 两列：代表 TD 和 TD 评价等级。
+            object[,] mxlist = new object[len,51];
             double[] drvals = new double[len];
 
 
@@ -4129,7 +4171,7 @@ namespace XRDataProcess
                 mxlist[i, rowCount++] = prjinfo._Direction == 1 ? "上行" : "下行";
 
                 //破损面积（平方米）
-                mxlist[i, rowCount++] = String.Format("=sum(V{0}:AV{0})", i + 3);
+                mxlist[i, rowCount++] = String.Format("=sum(X{0}:AX{0})", i + 3);
 
                 //检测面积（平方米）
                 mxlist[i, rowCount++] = _RoadConfig.DetectWidth * milelength;
@@ -4184,6 +4226,14 @@ namespace XRDataProcess
 
                 mxlist[i, rowCount++] = irival;
 
+                // 模板 V/W 对应构造深度表格 F/G：代表 TD、TD 评价等级。
+                double tdval = LMTDVal[i];
+                if (prjinfo._IsDIRIMTD)
+                    tdval = Math.Round((LMTDVal[i] + RMTDVal[i]) * 0.5, 5);
+                mxlist[i, rowCount++] = tdval;
+                mxlist[i, rowCount++] = string.Format("=IF(V{0}>={1},\"A\",IF(V{0}>={2},\"B\",IF(V{0}>={3},\"C\",\"D\")))",
+                    i + 3, _MTDGrade[roadpart[i].roaddegree][0], _MTDGrade[roadpart[i].roaddegree][1], _MTDGrade[roadpart[i].roaddegree][2]);
+
                 int roadType = roadpart[i].roadtype;
                 if (roadType == 0)
                 {
@@ -4214,7 +4264,7 @@ namespace XRDataProcess
                     }
                 }
             }
-            MSExcel.Range destrange = worksheet.get_Range(String.Format("A3:AW{0}", len + 2));
+            MSExcel.Range destrange = worksheet.get_Range(String.Format("A3:AY{0}", len + 2));
             destrange.Value2 = mxlist;
             GlobalExcel.SetBorderLine(destrange, 53);
             if (_Setting.IsExcelSort)

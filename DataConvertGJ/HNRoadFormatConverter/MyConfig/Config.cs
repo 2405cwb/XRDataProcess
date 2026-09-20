@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using static Farmework.Other.enumTools.hnEnumTools;
 
 namespace HNRoadFormatConverter.MyConfig
 {
@@ -57,7 +58,7 @@ namespace HNRoadFormatConverter.MyConfig
                     {
                         DefaultSkin = "default",
                         UserPath = "",
-                        NowModel = ""
+                        NowModel = CityModelItem.公路路面技术状况自动化检测规程.ToString()
                         // 设置其他默认值
                     };
                     SaveConfig(); // 首次创建

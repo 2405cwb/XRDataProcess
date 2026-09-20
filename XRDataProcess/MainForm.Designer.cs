@@ -1133,16 +1133,16 @@
             this.barButtonItem59.ImageOptions.LargeImage = ((System.Drawing.Image)(resources.GetObject("barButtonItem59.ImageOptions.LargeImage")));
             this.barButtonItem59.Name = "barButtonItem59";
             this.barButtonItem59.ItemClick += new DevExpress.XtraBars.ItemClickEventHandler(this.barButtonItem59_ItemClick);
-            //
+            // 
             // barButtonItem60
-            //
+            // 
             this.barButtonItem60.Caption = "打开用户目录";
             this.barButtonItem60.Id = 202;
             this.barButtonItem60.ImageOptions.ImageUri.Uri = "Open";
             this.barButtonItem60.Name = "barButtonItem60";
             this.barButtonItem60.RibbonStyle = DevExpress.XtraBars.Ribbon.RibbonItemStyles.Large;
             this.barButtonItem60.ItemClick += new DevExpress.XtraBars.ItemClickEventHandler(this.barButtonItem60_ItemClick);
-            //
+            // 
             // ribbonPage1
             // 
             this.ribbonPage1.Groups.AddRange(new DevExpress.XtraBars.Ribbon.RibbonPageGroup[] {
@@ -1477,7 +1477,6 @@
             this.Controls.Add(this.dockPanel_main_Plist);
             this.Controls.Add(this.ribbonControl1);
             this.IconOptions.Icon = ((System.Drawing.Icon)(resources.GetObject("MainForm.IconOptions.Icon")));
-            this.IsMdiContainer = true;
             this.Margin = new System.Windows.Forms.Padding(4);
             this.Name = "MainForm";
             this.Ribbon = this.ribbonControl1;

@@ -110,7 +110,7 @@
             this.panelContainer1.Controls.Add(this.panelContainer2);
             this.panelContainer1.Controls.Add(this.panelContainer4);
             this.panelContainer1.Controls.Add(this.panelContainer5);
-            this.panelContainer1.Dock = DevExpress.XtraBars.Docking.DockingStyle.Top;
+            this.panelContainer1.Dock =  DevExpress.XtraBars.Docking.DockingStyle.Fill;
             this.panelContainer1.FloatVertical = true;
             this.panelContainer1.ID = new System.Guid("1ff64cb5-0312-409a-89d4-45847686627e");
             this.panelContainer1.Location = new System.Drawing.Point(0, 0);

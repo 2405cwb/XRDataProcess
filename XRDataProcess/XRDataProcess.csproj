@@ -11,7 +11,7 @@
     <OutputType>WinExe</OutputType>
     <AppDesignerFolder>Properties</AppDesignerFolder>
     <RootNamespace>XRDataProcess</RootNamespace>
-    <AssemblyName>内业数据处理软件V2.2.5</AssemblyName>
+    <AssemblyName>内业数据处理软件</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <TargetFrameworkProfile>
     </TargetFrameworkProfile>
@@ -770,6 +770,7 @@
     <Compile Include="输出报告类型.Designer.cs">
       <DependentUpon>输出报告类型.cs</DependentUpon>
     </Compile>
+    <Compile Include="YuGuangBitmapBuffer.cs" />
     <Compile Include="YGView.cs">
       <SubType>UserControl</SubType>
     </Compile>

@@ -25,6 +25,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -34,6 +35,7 @@ using System.Runtime.Remoting.Metadata.W3cXsd2001;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using XRDataProcess.toolForms;
@@ -66,9 +68,13 @@ namespace XRDataProcess
         XRSetting _Setting = XRSetting.GetInstance();
         RoadConfig _RoadConfig = RoadConfig.GetInstance();
         // 放在 SingleProject 类内部、任何方法之外
-        private const string _layoutFileName = "SingleLayout.xml";        // 运行时布局
-        private const string _layoutDefaultFileName = "SingleDefaultLayout.xml"; // 安装目录默认布局
-        private bool _isLayoutSafeToSave = true;
+        private const string _layoutFileName =
+     "SingleLayout_v2.xml";
+
+        private const string _layoutDefaultFileName =  
+            "SingleDefaultLayout.xml";
+        
+        private readonly HashSet<string> _shownReportDataIssueSignatures = new HashSet<string>();
         public DirectoryInfo _DataDir;
         public ProjectInfo _ProjectInfo;
         private WinProj _winproj;
@@ -101,8 +107,10 @@ namespace XRDataProcess
         public SingleProject(DirectoryInfo dir)
         {
             InitializeComponent();
-            // 1. 确保默认布局已复制（仅第一次需要）
-            EnsureDefaultLayoutCopied();
+
+            NormalizeSingleRootLayout();
+
+           
             _ThreadIRI = new Thread[2];
             _ThreadMTD = new Thread[3];
             _ThreadMPD = new Thread[3];
@@ -115,7 +123,10 @@ namespace XRDataProcess
         {
             DirectoryInfo dir = new DirectoryInfo(dirPath);
             InitializeComponent();
-            EnsureDefaultLayoutCopied();
+
+            NormalizeSingleRootLayout();
+
+             
             _ThreadIRI = new Thread[2];
             _ThreadMTD = new Thread[3];
             _ThreadMPD = new Thread[3];
@@ -124,20 +135,40 @@ namespace XRDataProcess
             _ProjectInfo = new ProjectInfo(_DataDir.FullName);
         }
 
-        public void RestoreDefaultLayout()
+        public bool RestoreDefaultLayout()
         {
-            string defaultPath = GetDefaultLayoutPath();
-            if (File.Exists(defaultPath))
+            string defaultPath =
+        GetDefaultLayoutPath();
+
+            if (!File.Exists(defaultPath))
             {
-                TryRestoreLayout(defaultPath, "默认项目布局");
-                // 默认布局只用于本次显示，不能在关闭时覆盖用户目录的项目布局。
-                _isLayoutSafeToSave = false;
+                return false;
             }
+
+            return TryRestoreLayout(
+                defaultPath,
+                "默认项目布局");
         }
 
+        //重写默认布局文件
+        //public void ExportCurrentLayoutAsDefault()
+        //{
+        //    NormalizeSingleRootLayout();
+
+        //    string defaultPath =
+        //        GetDefaultLayoutPath();
+
+        //    dockManager_main.SaveLayoutToXml(
+        //        defaultPath);
+        //}
+        public void SaveUserLayout()
+        {
+            SaveLayoutSafely();
+        }
         public void RestoreSavedLayout()
         {
-            _isLayoutSafeToSave = RestoreSavedLayoutSafely();
+
+            RestoreSavedLayoutSafely();
         }
 
         private bool RestoreSavedLayoutSafely()
@@ -145,26 +176,35 @@ namespace XRDataProcess
             string userPath = GetUserLayoutPath();
             string defaultPath = GetDefaultLayoutPath();
 
+            // ① 优先恢复用户布局
             if (File.Exists(userPath))
             {
-                if (TryRestoreLayout(userPath, "用户项目布局"))
+                if (TryRestoreLayout(
+                    userPath,
+                    "用户项目布局"))
                 {
                     return true;
                 }
 
+                // 用户布局损坏，备份
                 BackupBadLayoutFile(userPath);
-                if (File.Exists(defaultPath) && TryRestoreLayout(defaultPath, "默认项目布局"))
-                {
-                    return false;
-                }
-
-                return false;
             }
 
+            // ② 用户布局不存在/损坏
+            // 使用软件发布的默认布局
             if (File.Exists(defaultPath))
             {
-                TryRestoreLayout(defaultPath, "默认项目布局");
+                if (TryRestoreLayout(
+                    defaultPath,
+                    "默认项目布局"))
+                {
+                    return true;
+                }
             }
+
+            // ③ 两个XML都不可用
+            // 使用Designer当前布局，但仍保证根Panel为Fill
+            NormalizeSingleRootLayout();
 
             return true;
         }
@@ -174,20 +214,27 @@ namespace XRDataProcess
             try
             {
                 ValidateLayoutFile(layoutPath);
+
                 dockManager_main.RestoreLayoutFromXml(layoutPath);
+
+                // XML恢复完成后，强制修正最外层RootPanel
+                NormalizeSingleRootLayout();
+
+                // 恢复阶段调用一次即可
+                dockManager_main.ForceInitialize();
+
                 return true;
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine(layoutName + "恢复失败: " + ex.Message);
+                Debug.WriteLine(
+                    layoutName + "恢复失败: " + ex.Message);
+
                 return false;
             }
         }
 
-        public void Resize(int height)
-        {
-            this.Height = height;
-        }
+      
          
         /// <summary>
         /// 获取用户专属的 \\Setting\\Project\\Setting.ini
@@ -298,27 +345,11 @@ namespace XRDataProcess
             return System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _layoutDefaultFileName);
         }
 
-        /// <summary>
-        /// 首次运行时复制默认布局到用户目录
-        /// </summary>
-        private void EnsureDefaultLayoutCopied()
-        {
-            string userPath = GetUserLayoutPath(); 
-
-            if (!File.Exists(userPath) && File.Exists(GetDefaultLayoutPath()))
-            {
-                try { File.Copy(GetDefaultLayoutPath(), userPath); }
-                catch { /* 静默忽略 */ }
-            }
-        }
+      
 
         private void SaveLayoutSafely()
         {
-            if (!_isLayoutSafeToSave)
-            {
-                System.Diagnostics.Debug.WriteLine("跳过项目布局保存: 本次启动未能恢复有效布局。");
-                return;
-            }
+         
 
             string userLayoutPath = GetUserLayoutPath();
             string tempPath = userLayoutPath + ".tmp";
@@ -436,46 +467,16 @@ namespace XRDataProcess
 
         private void SingleProject_Load(object sender, EventArgs e)
         {
-            try
+            RestoreSavedLayout();
+
+            if (LoadProjInfo() == false)
             {
-                loadQueue.Enqueue(() =>
-                {
-
-                    RestoreSavedLayout();
-                    if (LoadProjInfo() == false) return;
-                });
-
-                ProcessLoadQueue();
+                return;
             }
-            finally
-            {
-            }
-
-            //LoadMap();
 
         }
-        private Queue<System.Action> loadQueue = new Queue<System.Action>();
-        private bool isProcessingQueue = false;
-
-        /// <summary>
-        /// 在批量操作时，优化加载逻辑，减少同时创建的窗口句柄数量。
-        /// </summary>
-        private void ProcessLoadQueue()
-        {
-            if (isProcessingQueue) return;
-            isProcessingQueue = true;
-
-            while (loadQueue.Count > 0)
-            {
-                var action = loadQueue.Dequeue();
-                action();
-                Thread.Sleep(100); // 延迟一段时间，避免资源耗尽
-            }
-
-            isProcessingQueue = false;
-        }
-
-
+         
+         
 
 
 
@@ -1430,6 +1431,36 @@ namespace XRDataProcess
             _winroad.GetTypeMilePart(_DataDir.FullName, _ProjectInfo._Direction);
         }
 
+        private void NormalizeSingleRootLayout()
+        {
+            if (dockManager_main == null ||
+                panelContainer1 == null ||
+                IsDisposed)
+            {
+                return;
+            }
+
+            dockManager_main.BeginUpdate();
+
+            try
+            {
+                // SingleProject 中央区域允许 Fill
+                dockManager_main.DockingOptions.AllowDockToCenter =
+                    DevExpress.Utils.DefaultBoolean.True;
+
+                // 根容器必须永远铺满 SingleProject
+                panelContainer1.Visibility =
+                    DevExpress.XtraBars.Docking.DockVisibility.Visible;
+
+                panelContainer1.Dock =
+                    DevExpress.XtraBars.Docking.DockingStyle.Fill;
+            }
+            finally
+            {
+                dockManager_main.EndUpdate();
+            }
+        }
+
         void _winmark_EventJumpMark(object sender, EventArgs e)
         {
             if (_winroad._IsInitLoad)
@@ -1437,8 +1468,154 @@ namespace XRDataProcess
                 _winroad.ShowJumpImg(int.Parse(sender.ToString()));
             }
         }
+        private void ShowReportDataLoadError()
+        {
+            List<string> issues = new List<string>();
+            int expectedLineCount = (int)Math.Ceiling(_ProjectInfo._EndDmi / 10.0);
+            int minimumLineCount = (int)Math.Ceiling(expectedLineCount * 0.8);
+
+            if (_ProjectInfo._IsIRIMTD)
+            {
+                AppendReportDataIssue(issues, "平整度 IRI（左侧）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "DAQ0", "IRI_10m.txt"), minimumLineCount,
+                    "在“清除结果”中清除平整度后，重新执行“计算IRM”。");
+                if (_ProjectInfo._IsDIRIMTD)
+                {
+                    AppendReportDataIssue(issues, "平整度 IRI（右侧）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "DAQ1", "IRI_10m.txt"), minimumLineCount,
+                        "在“清除结果”中清除平整度后，重新执行“计算IRM”。");
+                }
+
+                AppendReportDataIssue(issues, "构造深度 MTD（左侧）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "Laser0", "MTD_10m.txt"), minimumLineCount,
+                    "在“清除结果”中清除构造深度MTD后，重新执行“计算IRM”。");
+                if (_ProjectInfo._IsDIRIMTD)
+                {
+                    AppendReportDataIssue(issues, "构造深度 MTD（右侧）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "Laser1", "MTD_10m.txt"), minimumLineCount,
+                        "在“清除结果”中清除构造深度MTD后，重新执行“计算IRM”。");
+                    if (_ProjectInfo._IsMMTD)
+                    {
+                        AppendReportDataIssue(issues, "构造深度 MTD（中线）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "Laser2", "MTD_10m.txt"), minimumLineCount,
+                            "在“清除结果”中清除构造深度MTD后，重新执行“计算IRM”。");
+                    }
+                }
+
+                AppendReportDataIssue(issues, "构造深度 MPD（左侧）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "Laser0", "MPD_10m.txt"), minimumLineCount,
+                    "在“清除结果”中清除构造深度MPD后，重新执行“计算IRM”。");
+                if (_ProjectInfo._IsDIRIMTD)
+                {
+                    AppendReportDataIssue(issues, "构造深度 MPD（右侧）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "Laser1", "MPD_10m.txt"), minimumLineCount,
+                        "在“清除结果”中清除构造深度MPD后，重新执行“计算IRM”。");
+                    if (_ProjectInfo._IsMMTD)
+                    {
+                        AppendReportDataIssue(issues, "构造深度 MPD（中线）", System.IO.Path.Combine(_DataDir.FullName, "IRIMTD", "Laser2", "MPD_10m.txt"), minimumLineCount,
+                            "在“清除结果”中清除构造深度MPD后，重新执行“计算IRM”。");
+                    }
+                }
+            }
+
+            if (_ProjectInfo._IsRut)
+            {
+                AppendReportDataIssue(issues, "车辙（左侧）", System.IO.Path.Combine(_DataDir.FullName, "Rut", "camera0", "orirut.txt"), minimumLineCount * 10,
+                    "在“清除结果”中清除车辙后，重新执行“计算IRM”。");
+                if (_ProjectInfo._RutMode == 1)
+                {
+                    AppendReportDataIssue(issues, "车辙（右侧）", System.IO.Path.Combine(_DataDir.FullName, "Rut", "camera1", "orirut.txt"), minimumLineCount * 10,
+                        "在“清除结果”中清除车辙后，重新执行“计算IRM”。");
+                }
+            }
+
+            AppendReportDataIssue(issues, "GPS 桩号匹配", System.IO.Path.Combine(_DataDir.FullName, "GPS2Mile.txt"), 1,
+                "执行“GPS桩号匹配”后再导出报表。");
+
+            if (_ProjectInfo._IsRut && _ProjectInfo._GeoAlig == 1)
+            {
+                int minimumGeoLineCount = (int)Math.Ceiling(_ProjectInfo._EndDmi * 2.0 * 0.8);
+                AppendReportDataIssue(issues, "几何线形（曲率）", System.IO.Path.Combine(_DataDir.FullName, "camera0", "imu.hon.Curvature"), minimumGeoLineCount,
+                    "在“清除结果”中清除几何线形后，重新执行“计算IRM”。");
+                AppendReportDataIssue(issues, "几何线形（横坡）", System.IO.Path.Combine(_DataDir.FullName, "camera0", "imu.hon.CrossSlope"), minimumGeoLineCount,
+                    "在“清除结果”中清除几何线形后，重新执行“计算IRM”。");
+                AppendReportDataIssue(issues, "几何线形（纵坡）", System.IO.Path.Combine(_DataDir.FullName, "camera0", "imu.hon.HeightSlope"), minimumGeoLineCount,
+                    "在“清除结果”中清除几何线形后，重新执行“计算IRM”。");
+            }
+
+            if (issues.Count == 0)
+            {
+                const string noIssueSignature = "NoReportDataIssue";
+                if (_shownReportDataIssueSignatures.Add(noIssueSignature))
+                {
+                    ShowReportDataLoadDialog(string.Format("报表数据加载失败。\r\n工程：{0}\r\n常规数据文件均存在且记录数正常；请检查所选报表模板、工程配置及输出目录权限。", _DataDir.FullName));
+                }
+                return;
+            }
+
+            string issueSignature = string.Join("\n", issues);
+            if (!_shownReportDataIssueSignatures.Add(issueSignature))
+            {
+                return;
+            }
+            ShowReportDataLoadDialog(string.Format("报表数据加载失败。\r\n工程：{0}\r\n以下为工程中检测到的可能阻断本次导出的数据异常，请按路径逐项处理：\r\n\r\n{1}", _DataDir.FullName, string.Join("\r\n\r\n", issues)));
+        }
+
+        private static void ShowReportDataLoadDialog(string message)
+        {
+            using (Form dialog = new Form())
+            using (System.Windows.Forms.TextBox detailTextBox = new System.Windows.Forms.TextBox())
+            using (System.Windows.Forms.Button closeButton = new System.Windows.Forms.Button())
+            {
+                dialog.Text = "报表数据加载失败";
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.MinimizeBox = false;
+                dialog.MaximizeBox = true;
+                dialog.ShowInTaskbar = false;
+                dialog.MinimumSize = new Size(720, 420);
+                dialog.Size = new Size(900, 620);
+
+                detailTextBox.Dock = DockStyle.Fill;
+                detailTextBox.Multiline = true;
+                detailTextBox.ReadOnly = true;
+                detailTextBox.ScrollBars = System.Windows.Forms.ScrollBars.Both;
+                detailTextBox.WordWrap = false;
+                detailTextBox.Font = new System.Drawing.Font("Microsoft YaHei UI", 10F);
+                detailTextBox.Text = message;
+
+                closeButton.Dock = DockStyle.Bottom;
+                closeButton.Height = 42;
+                closeButton.Text = "关闭";
+                closeButton.DialogResult = DialogResult.OK;
+
+                dialog.Controls.Add(detailTextBox);
+                dialog.Controls.Add(closeButton);
+                dialog.AcceptButton = closeButton;
+                dialog.ShowDialog();
+            }
+        }
+
+        private static void AppendReportDataIssue(List<string> issues, string dataName, string filePath, int minimumLineCount, string suggestion)
+        {
+            if (!File.Exists(filePath))
+            {
+                issues.Add(string.Format("{0}\r\n状态：结果文件不存在\r\n文件：{1}\r\n处理：{2}", dataName, filePath, suggestion));
+                return;
+            }
+
+            int actualLineCount;
+            try
+            {
+                actualLineCount = File.ReadLines(filePath).Count();
+            }
+            catch (Exception ex)
+            {
+                issues.Add(string.Format("{0}\r\n状态：无法读取结果文件（{1}）\r\n文件：{2}\r\n处理：关闭占用该文件的程序并检查读取权限，然后重试导出。", dataName, ex.Message, filePath));
+                return;
+            }
+            if (actualLineCount < minimumLineCount)
+            {
+                issues.Add(string.Format("{0}\r\n状态：结果可能不完整（实际 {1} 条，按工程里程至少需要 {2} 条）\r\n文件：{3}\r\n处理：{4}",
+                    dataName, actualLineCount, minimumLineCount, filePath, suggestion));
+            }
+        }
+
         public void GenerateExcel_Street(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls)
         {
+            _shownReportDataIssueSignatures.Clear();
             if (!_Setting.needSub)
                 if (LoadProjInfoData() == false) return;
 
@@ -1514,7 +1691,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, false, false, false))
@@ -1523,7 +1700,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
 
             }
@@ -1540,7 +1717,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1552,7 +1729,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -1565,7 +1742,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1577,7 +1754,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[6])
@@ -1601,7 +1778,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, false, false, false))
@@ -1610,7 +1787,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
 
             }
@@ -1628,7 +1805,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1640,7 +1817,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -1653,7 +1830,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1665,7 +1842,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[6])
@@ -1687,7 +1864,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1699,7 +1876,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -1712,7 +1889,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1724,7 +1901,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
         }
@@ -1741,7 +1918,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1753,7 +1930,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -1766,7 +1943,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1778,7 +1955,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
         }
@@ -1795,7 +1972,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, false, false, false))
@@ -1804,7 +1981,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[0])
@@ -1817,7 +1994,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1829,7 +2006,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -1842,7 +2019,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1854,7 +2031,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[4])
@@ -1867,7 +2044,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1881,7 +2058,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1906,7 +2083,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1918,7 +2095,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -1931,7 +2108,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1943,7 +2120,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[4])
@@ -1956,7 +2133,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1970,7 +2147,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -1988,7 +2165,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, true, true))
                             MyExcelDegree2007.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -1998,7 +2175,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false))
                             MyExcelDegree2007.OutputMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -2008,7 +2185,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false))
                             MyExcelDegree2007.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2018,7 +2195,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false))
                             MyExcelDegree2007.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2028,7 +2205,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false))
                             MyExcelDegree2007.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2038,7 +2215,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, true, false))
                             MyExcelDegree2007.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -2048,7 +2225,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false))
                             MyExcelDegree2007.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -2061,7 +2238,7 @@ namespace XRDataProcess
                     if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, _ProjectInfo._IsIRIMTD, _ProjectInfo._IsIRIMTD, _ProjectInfo._IsRut, false))
                         MyExcelDegree2007.OutputRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             //中南安环报表
@@ -2076,7 +2253,7 @@ namespace XRDataProcess
                         MyExcelDegree2007.OutputZNDataRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             //中交国通报表
@@ -2121,7 +2298,7 @@ namespace XRDataProcess
                         MyExcelDegree2007.OutputZJGTRoadType(excelApp, xlspath, _ProjectInfo, _DataDir, lenval[i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             //带GPS的重庆招商局报表模板
@@ -2136,7 +2313,7 @@ namespace XRDataProcess
                         MyExcelDegree2007.OutputGPSRoadImg(excelApp, xlspath, _ProjectInfo, _DataDir);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
 
@@ -2150,7 +2327,7 @@ namespace XRDataProcess
                         MyExcelDegree2007.OutputALTDIS(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
         }
@@ -2166,21 +2343,21 @@ namespace XRDataProcess
                         MyExcelCity.OutputGPSAll2Xls_2(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, 100, true, true, true, true, false, _Setting.PartType, false, true))
                     {
                         MyExcelCity.OutputGPSAll2Xls_2(excelApp, xlspath, _ProjectInfo, _DataDir, 100);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, true, true, true, false, _Setting.PartType, false, true))
                     {
                         MyExcelCity.OutputGPSAll2Xls_2(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 else if (_Setting.PartType == 1)
                 {
@@ -2189,7 +2366,7 @@ namespace XRDataProcess
                         MyExcelCity.OutputGPSAll2Xls_2_Dmi(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 5)
@@ -2202,7 +2379,7 @@ namespace XRDataProcess
 
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 6) //模板1
@@ -2214,7 +2391,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, true, true, _Setting.PartType, false, false))
                             MyExcelCity.OutputZYRut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -2224,7 +2401,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputZYMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -2234,7 +2411,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputZYIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2244,7 +2421,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputZYPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2254,7 +2431,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputZYDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2264,7 +2441,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputZYPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2278,7 +2455,20 @@ namespace XRDataProcess
                         MyExcelCity.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, 0.1);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
+                }
+
+                // 空间定位仅加载城镇道路分段和GPS，不依赖病害、IRI或车辙数据。
+                if (IsOutputxls[1])
+                {
+                    int[] gpsLengths = _Setting.PartType == 0 ? xlslen[1] : new[] { _Setting.PartType_Dmi_Len };
+                    foreach (int gpsLength in gpsLengths)
+                    {
+                        if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, gpsLength, false, false, false, false, false, _Setting.PartType, false, true))
+                            MyExcelCity.OutputAutoGPS(excelApp, xlspath, _ProjectInfo, _DataDir, gpsLength);
+                        else
+                            ShowReportDataLoadError();
+                    }
                 }
 
             }
@@ -2294,7 +2484,7 @@ namespace XRDataProcess
                         MyExcelCity.OutputDis_HPcsv_0(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
                 if (IsOutputxls[1])
@@ -2307,7 +2497,7 @@ namespace XRDataProcess
                             MyExcelCity.OutputDis_HPcsv_IRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -2319,10 +2509,10 @@ namespace XRDataProcess
                     for (int i = 0; i < xlslen[0].Length; ++i)
                     {
                        
-                        if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, false, false, false, _Setting.PartType, true, false))
+                        if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, false, false, _Setting.PartType, true, true))
                             MyExcelCity.OutputChongQingSumExcel(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                        
                 }
@@ -2336,7 +2526,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, true, true, _Setting.PartType, false, false))
                             MyExcelCity.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -2346,7 +2536,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -2356,7 +2546,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, _Setting.PartType, true, false))
                             MyExcelCity.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2366,7 +2556,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2376,7 +2566,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2386,7 +2576,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[6])
@@ -2396,7 +2586,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], false, false, true, false, false, _Setting.PartType, false, false))
                             MyExcelCity.OutputPWI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[6][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //上海惠普客户 20250401需求
@@ -2407,7 +2597,7 @@ namespace XRDataProcess
                         if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[7][i], false, true, false, false, false, _Setting.PartType, true, false))
                             MyExcelCity.OutputIRI_WithSpeed(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2423,7 +2613,7 @@ namespace XRDataProcess
                         if (MyExcelBJDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true))
                             MyExcelBJDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2433,7 +2623,7 @@ namespace XRDataProcess
                         if (MyExcelBJDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false))
                             MyExcelBJDegree.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2443,7 +2633,7 @@ namespace XRDataProcess
                         if (MyExcelBJDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false))
                             MyExcelBJDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2453,7 +2643,7 @@ namespace XRDataProcess
                         if (MyExcelBJDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true))
                             MyExcelBJDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -2464,7 +2654,7 @@ namespace XRDataProcess
                         if (MyExcelBJDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i] / 10, true, false))
                             MyExcelBJDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2480,7 +2670,7 @@ namespace XRDataProcess
                         if (MyExcelLNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true))
                             MyExcelLNDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2490,7 +2680,7 @@ namespace XRDataProcess
                         if (MyExcelLNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false))
                             MyExcelLNDegree.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2500,12 +2690,12 @@ namespace XRDataProcess
                         if (MyExcelLNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false))
                             MyExcelLNDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
 
                         if (MyExcelLNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i] / 10, true, false))
                             MyExcelLNDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2515,7 +2705,7 @@ namespace XRDataProcess
                         if (MyExcelLNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true))
                             MyExcelLNDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[8])
@@ -2525,7 +2715,7 @@ namespace XRDataProcess
                         if (MyExcelLNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true))
                             MyExcelLNDegree.OutputALT(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2543,7 +2733,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
         //                    MyExcelGXDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //        if (IsOutputxls[3])
@@ -2553,7 +2743,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
         //                    MyExcelGXDegree.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //        if (IsOutputxls[4])
@@ -2563,7 +2753,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
         //                    MyExcelGXDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //        if (IsOutputxls[5])
@@ -2573,7 +2763,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
         //                    MyExcelGXDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //        if (IsOutputxls[7])
@@ -2583,7 +2773,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
         //                    MyExcelGXDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //        if (IsOutputxls[8])
@@ -2594,7 +2784,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, true, false))
         //                    MyExcelGXDegree.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //    }
@@ -2608,7 +2798,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, true))
         //                    MyExcelGXDegree.OutputRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //        if (IsOutputxls[1])
@@ -2618,7 +2808,7 @@ namespace XRDataProcess
         //                if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, true, false, false, true))
         //                    MyExcelGXDegree.OutputGXDIRIMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
         //                else
-        //                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+        //                    ShowReportDataLoadError();
         //            }
         //        }
         //    }
@@ -2635,7 +2825,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelGXDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2645,7 +2835,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelGXDegree.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2655,7 +2845,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
                             MyExcelGXDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2665,7 +2855,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
                             MyExcelGXDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -2675,7 +2865,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                             MyExcelGXDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[8])
@@ -2686,7 +2876,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, true, false))
                             MyExcelGXDegree.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2700,7 +2890,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, true))
                             MyExcelGXDegree.OutputRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -2710,7 +2900,7 @@ namespace XRDataProcess
                         if (MyExcelGXDegree.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, true, false, false, true))
                             MyExcelGXDegree.OutputGXDIRIMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2728,7 +2918,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelCQDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2738,7 +2928,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelCQDegree.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2748,7 +2938,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
                             MyExcelCQDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2758,7 +2948,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
                             MyExcelCQDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -2768,7 +2958,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                             MyExcelCQDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[8])
@@ -2779,7 +2969,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, true, false))
                             MyExcelCQDegree.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2797,7 +2987,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelCQDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2807,7 +2997,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelCQDegree.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2817,7 +3007,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
                             MyExcelCQDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2827,7 +3017,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
                             MyExcelCQDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -2837,7 +3027,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                             MyExcelCQDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[8])
@@ -2848,7 +3038,7 @@ namespace XRDataProcess
                         if (MyExcelCQDegree.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, true, false))
                             MyExcelCQDegree.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -2874,7 +3064,7 @@ namespace XRDataProcess
                             MyExcelVillageDegreeSmall.OutputPci_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -2887,7 +3077,7 @@ namespace XRDataProcess
                             MyExcelVillageDegreeSmall.OutputRqi_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -2899,7 +3089,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -2909,7 +3099,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -2919,7 +3109,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -2929,7 +3119,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -2942,7 +3132,7 @@ namespace XRDataProcess
                             if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                                 MyExcelVillageDegreeSmall.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (System.Exception)
                         {
@@ -2960,7 +3150,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, false, false, false, false)) //倒数第三个为PBI计算 改为false
                             MyExcelVillageDegreeSmall.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -2973,7 +3163,7 @@ namespace XRDataProcess
                             MyExcelVillageDegreeSmall.OutputDis_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[10])
@@ -2986,7 +3176,7 @@ namespace XRDataProcess
                             MyExcelVillageDegreeSmall.OutputPQI_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[11])
@@ -3003,7 +3193,7 @@ namespace XRDataProcess
                                 MyExcelVillageDegreeSmall.OutputPDMX_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             }
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (VillageIndexException ex)
                         {
@@ -3025,7 +3215,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, false, false))
                             MyExcelVillageDegreeSmall.OutputRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -3035,7 +3225,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, true, false, false, true))
                             MyExcelVillageDegreeSmall.OutputGXDIRIMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -3049,7 +3239,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, false, false))
                             MyExcelVillageDegreeSmall.outPutAutoTest_0(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -3061,7 +3251,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputLQDamage(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -3073,7 +3263,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], true, false, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputSNDamage(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -3085,7 +3275,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], false, true, false, false, false, true))
                             MyExcelVillageDegreeSmall.outPutAutoTest_1(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -3099,7 +3289,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProDataD(_DataDir, _ProjectInfo, 0.1F, false, true, false, false, true, true))
                             MyExcelVillageDegreeSmall.outPutAutoTest_2(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -3111,7 +3301,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, false, false, false, false, false))
                             MyExcelVillageDegreeSmall.outPutAutoTest_5(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -3123,7 +3313,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], true, true, false, false, false, false))
                             MyExcelVillageDegreeSmall.outPutAutoTest_6(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //IRI平整度csv检测原始数据表格
@@ -3134,7 +3324,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[7][i], true, true, false, false, false, false))
                             MyExcelVillageDegreeSmall.outPutAutoTest_7(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //空间定位数据csv检测原始数据表格
@@ -3145,7 +3335,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], false, false, false, false, false, false))
                             MyExcelVillageDegreeSmall.outPutAutoTest_8(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -3160,7 +3350,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, false, false, false))
                             MyExcelVillageDegreeSmall.outPutAutoTest_HN0(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //水泥
@@ -3172,7 +3362,7 @@ namespace XRDataProcess
 
                             MyExcelVillageDegreeSmall.OutputSNDamage_hn(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //沥青
@@ -3184,7 +3374,7 @@ namespace XRDataProcess
 
                             MyExcelVillageDegreeSmall.OutputLQDamage_hn(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //病害流水
@@ -3196,7 +3386,7 @@ namespace XRDataProcess
 
                             MyExcelVillageDegreeSmall.OutputAllDamage_hn(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //重庆 公里指标导入模板
@@ -3207,7 +3397,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, true, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputChongQingSumExcel(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                      
 
@@ -3221,7 +3411,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputChongQingDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -3240,7 +3430,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false))
                             MyExcelVillageDegreeSmall.OutputRoad_Hefei(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                     _Setting.hefeiOutExcel2 = false;
                 }
@@ -3255,7 +3445,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, 2, true, false, false, false, false, false))
                         MyExcelVillageDegreeSmall.OutputDis_TH(excelApp, xlspath, _ProjectInfo, _DataDir, 2);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
             }
@@ -3273,7 +3463,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, true, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -3284,7 +3474,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, true))
                             MyExcelVillageDegreeSmall.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -3332,7 +3522,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = true;
                 if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -3342,7 +3532,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelVillageDegreeSmall.InitProDataD(_DataDir, _ProjectInfo, 0.1f, true, true, true, true, true, true))
                 {
@@ -3351,7 +3541,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -3369,7 +3559,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelVillageDegree.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true))
@@ -3378,7 +3568,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -3401,7 +3591,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelVillageDegree.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true))
@@ -3410,7 +3600,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             else
@@ -3429,7 +3619,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelVillageDegreeSmall.InitProDataD(_DataDir, _ProjectInfo, 0.1f, true, true, true, true, true, true))
                 {
@@ -3438,7 +3628,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
             }
@@ -3473,7 +3663,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = true;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -3484,7 +3674,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (_Setting.isGDIriCalculate)
@@ -3513,7 +3703,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
 
@@ -3539,7 +3729,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = true;
                 if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -3550,7 +3740,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (_Setting.isGDIriCalculate)
@@ -3577,7 +3767,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -3614,7 +3804,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (_Setting.isGDIriCalculate)
@@ -3643,7 +3833,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -3654,7 +3844,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -3664,7 +3854,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -3702,7 +3892,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (_Setting.isGDIriCalculate)
@@ -3731,7 +3921,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -3742,7 +3932,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -3752,7 +3942,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -3771,7 +3961,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -3787,7 +3977,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                 }
@@ -3799,7 +3989,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -3812,7 +4002,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -3830,7 +4020,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                 }
@@ -3842,7 +4032,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -3864,7 +4054,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -3880,7 +4070,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                 }
@@ -3892,7 +4082,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -3905,7 +4095,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -3923,7 +4113,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                 }
@@ -3938,7 +4128,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -3973,7 +4163,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true, true))
                 {
@@ -3986,7 +4176,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             else
@@ -4010,7 +4200,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true, true))
@@ -4020,7 +4210,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -4052,7 +4242,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true, true))
                 {
@@ -4065,7 +4255,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             else
@@ -4089,7 +4279,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true, true))
@@ -4099,7 +4289,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -4140,7 +4330,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true, true))
                 {
@@ -4153,7 +4343,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             else
@@ -4183,7 +4373,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, true, true, true, true, true))
@@ -4193,7 +4383,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -4219,7 +4409,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 5, false, false, false, false, false, false))
@@ -4228,7 +4418,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             else
@@ -4246,7 +4436,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 5, false, false, false, false, false, false))
@@ -4255,7 +4445,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -4288,7 +4478,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
                 {
@@ -4298,7 +4488,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
 
@@ -4325,7 +4515,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
@@ -4335,7 +4525,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -4356,7 +4546,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
                 {
@@ -4364,7 +4554,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, false, true))
@@ -4374,7 +4564,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             else
@@ -4391,7 +4581,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
@@ -4401,7 +4591,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, false, true))
@@ -4411,7 +4601,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             //定位信息
@@ -4443,7 +4633,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                 }
 
@@ -4454,12 +4644,12 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, true, true))
                     MyExcelVillageDegree.Convent_Iri2023(iriPath, _ProjectInfo, _DataDir, proName, suff);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
 
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, true, true))
@@ -4468,7 +4658,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -4497,7 +4687,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                 }
 
@@ -4508,12 +4698,12 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, true, true))
                     MyExcelVillageDegree.Convent_Iri2023(iriPath, _ProjectInfo, _DataDir, proName, suff);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
 
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, true, true))
@@ -4522,7 +4712,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -4553,7 +4743,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
 
@@ -4567,7 +4757,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, true, true))
@@ -4577,7 +4767,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -4786,7 +4976,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 
                 _Setting.banMarkSign = true;
@@ -4797,7 +4987,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -4812,7 +5002,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, false, false, false, false, false))
@@ -4821,7 +5011,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 #else
@@ -4836,7 +5026,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -4852,7 +5042,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                 }
@@ -4864,7 +5054,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -4885,7 +5075,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
 
@@ -4899,7 +5089,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, true, true))
@@ -4908,7 +5098,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 #endif
@@ -4936,7 +5126,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
 
@@ -4950,7 +5140,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, true, true))
@@ -4959,7 +5149,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -4981,7 +5171,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -4998,7 +5188,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                 }
@@ -5010,7 +5200,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -5025,7 +5215,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -5041,7 +5231,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
                     _Setting.banMarkSign = false;
@@ -5054,7 +5244,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -5078,7 +5268,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -5095,7 +5285,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                 }
@@ -5106,7 +5296,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -5121,7 +5311,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (_Setting.isGDIriCalculate)
                 {
@@ -5137,7 +5327,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
                     _Setting.banMarkSign = false;
@@ -5150,7 +5340,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }
@@ -5184,7 +5374,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
                 {
@@ -5194,7 +5384,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
 
@@ -5223,7 +5413,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
@@ -5233,7 +5423,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -5269,7 +5459,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
 
@@ -5280,7 +5470,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
                     if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, _Setting.IRIAlgorithmInterval, true, true, false, false, true, true))
@@ -5290,7 +5480,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                     if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -5300,7 +5490,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                 }
                 else
@@ -5318,7 +5508,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
 
@@ -5330,7 +5520,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                     if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -5340,7 +5530,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                 }
 
@@ -5375,7 +5565,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
                     if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
@@ -5385,7 +5575,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, _Setting.IRIAlgorithmInterval, true, true, false, false, true, true))
                     {
@@ -5394,7 +5584,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
                     _Setting.banMarkSign = false;
@@ -5405,7 +5595,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                 }
                 else
@@ -5422,7 +5612,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
 
                     if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
@@ -5432,7 +5622,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                     _Setting.banMarkSign = false;
                     if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, false, true))
@@ -5442,7 +5632,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -5475,7 +5665,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
 
@@ -5487,7 +5677,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -5497,7 +5687,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -5526,7 +5716,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
 
@@ -5536,7 +5726,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, true))
@@ -5546,7 +5736,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             else
@@ -5563,7 +5753,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
@@ -5573,7 +5763,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
                 if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, false, true))
@@ -5583,7 +5773,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -5606,7 +5796,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
                 {
@@ -5614,7 +5804,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
 
@@ -5633,7 +5823,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, true, true, false, false, true, true))
@@ -5643,7 +5833,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
             }
             excelApp.Quit();
@@ -5663,7 +5853,7 @@ namespace XRDataProcess
                         MyExcelVillageDegree.OutputPci_2024(excelApp, xlspath, _ProjectInfo, _DataDir, 1000);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
              
                 }
                 if (IsOutputxls[1])
@@ -5674,7 +5864,7 @@ namespace XRDataProcess
                         MyExcelVillageDegree.OutputRqi_2024(excelApp, xlspath, _ProjectInfo, _DataDir,1000);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[2])
                 {
@@ -5687,7 +5877,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -5700,7 +5890,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -5712,7 +5902,7 @@ namespace XRDataProcess
                             MyExcelVillageDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -5725,7 +5915,7 @@ namespace XRDataProcess
                             MyExcelVillageDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -5737,7 +5927,7 @@ namespace XRDataProcess
                             if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                                 MyExcelVillageDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (System.Exception)
                         {
@@ -5761,7 +5951,7 @@ namespace XRDataProcess
                                 MyExcelVillageDegree.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             }
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (VillageIndexException ex)
                         {
@@ -5782,7 +5972,7 @@ namespace XRDataProcess
                             MyExcelVillageDegree.OutputDis_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[9][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[10])
@@ -5792,7 +5982,7 @@ namespace XRDataProcess
                         MyExcelVillageDegree.OutputPQI_2024(excelApp, xlspath, _ProjectInfo, _DataDir, 1000);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[11])
                 {
@@ -5808,7 +5998,7 @@ namespace XRDataProcess
                                 MyExcelVillageDegree.OutputPDMX_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[11][i]);
                             }
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (VillageIndexException ex)
                         {
@@ -5830,7 +6020,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, false, false))
                             MyExcelVillageDegree.OutputRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -5840,7 +6030,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, true, false, false, true))
                             MyExcelVillageDegree.OutputGXDIRIMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -5852,7 +6042,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], true, true, false, false, false, false))
                             MyExcelVillageDegree.OutputPDMX_2024Sum(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -5866,7 +6056,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, false, false, false))
                             MyExcelVillageDegree.outPutAutoTest_0(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -5878,7 +6068,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, true))
                             MyExcelVillageDegree.OutputLQDamage(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -5890,7 +6080,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], true, false, false, false, false, true))
                             MyExcelVillageDegree.OutputSNDamage(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -5902,7 +6092,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], false, true, false, false, false, true))
                             MyExcelVillageDegree.outPutAutoTest_1(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -5917,7 +6107,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProDataD(_DataDir, _ProjectInfo, 0.1f, false, true, false, false, true, true))
                             MyExcelVillageDegree.outPutAutoTest_2(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
 
 
                     }
@@ -5933,7 +6123,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, false, false, false, false, false))
                             MyExcelVillageDegree.outPutAutoTest_5(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -5945,7 +6135,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], true, true, false, false, false, false))
                             MyExcelVillageDegree.outPutAutoTest_6(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //IRI平整度csv检测原始数据表格
@@ -5956,7 +6146,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i], true, true, false, false, false, false))
                             MyExcelVillageDegree.outPutAutoTest_7(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //空间定位数据csv检测原始数据表格
@@ -5967,7 +6157,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], false, false, false, false, false, false))
                             MyExcelVillageDegree.outPutAutoTest_8(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -5979,7 +6169,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[9][i], false, false, false, false, false, false))
                             MyExcelVillageDegree.outPutAutoTest_9(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -5994,7 +6184,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, false, false))
                             MyExcelVillageDegree.outPutAutoTest_HN0(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //水泥
@@ -6006,7 +6196,7 @@ namespace XRDataProcess
 
                             MyExcelVillageDegree.OutputSNDamage_hn(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -6019,7 +6209,7 @@ namespace XRDataProcess
 
                             MyExcelVillageDegree.OutputLQDamage_hn(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //病害流水
@@ -6031,7 +6221,7 @@ namespace XRDataProcess
 
                             MyExcelVillageDegree.OutputAllDamage_hn(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -6043,7 +6233,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, true, false, false, false, true))
                             MyExcelVillageDegree.OutputChongQingSumExcel(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                        
                 }
@@ -6055,7 +6245,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
                             MyExcelVillageDegree.OutputChongQingDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
 
@@ -6078,7 +6268,7 @@ namespace XRDataProcess
                             if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, false, false, false))
                                 MyExcelVillageDegree.outPutAutoTest_GuiZhou(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                             _Setting.shieldMark = false;
                         }
 
@@ -6099,7 +6289,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false))
                             MyExcelVillageDegree.OutputRoad_Hefei(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                     _Setting.hefeiOutExcel2 = false;
                 }
@@ -6114,7 +6304,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 2, true, false, false, false, false, false))
                         MyExcelVillageDegree.OutputDis_TH(excelApp, xlspath, _ProjectInfo, _DataDir, 2);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
             }
@@ -6134,7 +6324,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, true, false, false, false, true))
                             MyExcelVillageDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -6145,7 +6335,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, true))
                             MyExcelVillageDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -6166,7 +6356,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
                 }
                 //平整度文本 
                 if (_Setting.isGDIriCalculate)
@@ -6200,7 +6390,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, false, false, false))
                         MyExcelVillageDegree.贵州农村公路检测图片(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 //贵州农村公路检测数据明细表
                 if (IsOutputxls[1])
@@ -6209,7 +6399,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, false, false, true))
                         MyExcelVillageDegree.贵州农村公路检测数据明细表(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 //贵州农村公路检测轨迹
                 if (IsOutputxls[2])
@@ -6217,7 +6407,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, false, false, false, false, true))
                         MyExcelVillageDegree.贵州农村公路检测轨迹(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 13)
@@ -6228,7 +6418,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, false, false, false, false, true))
                         MyExcelVillageDegree.江西农村路沥青病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[1])
                 {
@@ -6236,7 +6426,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, false, false, false, false, true))
                         MyExcelVillageDegree.江西农村路水泥病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[2])
                 {
@@ -6244,7 +6434,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, false, true, false, false, false, true))
                         MyExcelVillageDegree.江西农村路平整度(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     _Setting.banMarkSign = false;
                 }
             }
@@ -6262,7 +6452,7 @@ namespace XRDataProcess
                             MyExcelVillageDegree.OutputDis_HPcsv_0(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -6276,7 +6466,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 1000, false, false, false, false, false, false))
                         MyExcelVillageDegree.outPutAccessory04(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     _Setting.banMarkSign = false;
                 }
                 if (IsOutputxls[1])
@@ -6286,7 +6476,7 @@ namespace XRDataProcess
                         if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 1, false, false, false, false, false, false))
                             MyExcelVillageDegree.outPutAccessory05(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -6295,7 +6485,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 1000, false, false, false, false, false, false))
                         MyExcelVillageDegree.outPutAccessory06(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
                 if (IsOutputxls[3])
@@ -6304,7 +6494,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 1000, false, false, false, false, false, false))
                         MyExcelVillageDegree.outPutAccessory07(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     _Setting.userRoadCondition = false;
                 }
 
@@ -6314,7 +6504,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 1000, true, true, false, false, false, true))
                         MyExcelVillageDegree.outPutAccessory08(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
 
@@ -6326,7 +6516,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, _ProjectInfo._StreetImgDis_Left, false, false, false, false, false, false))
                         MyExcelVillageDegree.outPutAccessory09(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                     _Setting.banMarkSign = false;
                 }
                 if (IsOutputxls[6])
@@ -6337,7 +6527,7 @@ namespace XRDataProcess
                     if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, _ProjectInfo._StreetImgDis_Left, false, false, false, false, false, false))
                         MyExcelVillageDegree.outPutAutoTest_9(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
 
@@ -6356,7 +6546,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
 
                 if (MyExcelVillageDegreeSmall.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, false, false, false))
@@ -6365,7 +6555,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
 
@@ -6379,7 +6569,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6391,7 +6581,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -6404,7 +6594,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6416,7 +6606,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[4])
@@ -6429,7 +6619,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6443,7 +6633,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6470,7 +6660,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6482,7 +6672,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[2])
@@ -6495,7 +6685,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6507,7 +6697,7 @@ namespace XRDataProcess
                 }
                 else
                 {
-                    MessageBox.Show("加载工程数据失败！");
+                    ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[4])
@@ -6520,7 +6710,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6534,7 +6724,7 @@ namespace XRDataProcess
                     }
                     else
                     {
-                        MessageBox.Show("加载工程数据失败！");
+                        ShowReportDataLoadError();
                     }
                 }
             }
@@ -6551,7 +6741,7 @@ namespace XRDataProcess
                         if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelHNDegreeSmall.OutputIRI_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -6561,7 +6751,7 @@ namespace XRDataProcess
                         if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelHNDegreeSmall.OutputPCI_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -6571,7 +6761,7 @@ namespace XRDataProcess
                         if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
                             MyExcelHNDegreeSmall.OutputDis_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -6581,7 +6771,7 @@ namespace XRDataProcess
                         if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
                             MyExcelHNDegreeSmall.OutputPQI_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -6594,7 +6784,7 @@ namespace XRDataProcess
                             if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                                 MyExcelHNDegreeSmall.OutputCPMSDis_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (System.Exception)
                         {
@@ -6612,7 +6802,7 @@ namespace XRDataProcess
                         if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, false, false, false, false)) //倒数第三个为PBI计算 改为false
                             MyExcelHNDegreeSmall.OutputPDMX_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -6625,7 +6815,7 @@ namespace XRDataProcess
                             MyExcelHNDegreeSmall.OutputDis_2024_new(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[10])
@@ -6638,7 +6828,7 @@ namespace XRDataProcess
                             MyExcelHNDegreeSmall.OutputPQI_2024_new(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[11])
@@ -6655,7 +6845,7 @@ namespace XRDataProcess
                                 MyExcelHNDegreeSmall.OutputPDMX_2024_new(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             }
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (VillageIndexException ex)
                         {
@@ -6678,7 +6868,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
             //                MyExcelHNDegreeSmall.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[3])
@@ -6688,7 +6878,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
             //                MyExcelHNDegreeSmall.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[4])
@@ -6698,7 +6888,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
             //                MyExcelHNDegreeSmall.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[5])
@@ -6708,7 +6898,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
             //                MyExcelHNDegreeSmall.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[7])
@@ -6718,7 +6908,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
             //                MyExcelHNDegreeSmall.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[8])
@@ -6729,7 +6919,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegreeSmall.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, false, false))
             //                MyExcelHNDegreeSmall.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //}
@@ -6749,7 +6939,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -6762,7 +6952,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -6774,7 +6964,7 @@ namespace XRDataProcess
                             MyExcelHNDegree.OutputDis_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -6787,7 +6977,7 @@ namespace XRDataProcess
                             MyExcelHNDegree.OutputPQI_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -6799,7 +6989,7 @@ namespace XRDataProcess
                             if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                                 MyExcelHNDegree.OutputCPMSDis_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (System.Exception)
                         {
@@ -6823,7 +7013,7 @@ namespace XRDataProcess
                                 MyExcelHNDegree.OutputPDMX_2024(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             }
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (VillageIndexException ex)
                         {
@@ -6844,7 +7034,7 @@ namespace XRDataProcess
                             MyExcelHNDegree.OutputDis_2024_new(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[10])
@@ -6857,7 +7047,7 @@ namespace XRDataProcess
                             MyExcelHNDegree.OutputPQI_2024_new(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[11])
@@ -6874,7 +7064,7 @@ namespace XRDataProcess
                                 MyExcelHNDegree.OutputPDMX_2024_new(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             }
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         catch (System.Exception)
                         {
@@ -6895,7 +7085,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
             //                MyExcelHNDegree.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[3])
@@ -6905,7 +7095,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
             //                MyExcelHNDegree.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[4])
@@ -6915,7 +7105,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
             //                MyExcelHNDegree.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[5])
@@ -6925,7 +7115,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, true))
             //                MyExcelHNDegree.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[7])
@@ -6935,7 +7125,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
             //                MyExcelHNDegree.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //    if (IsOutputxls[8])
@@ -6946,7 +7136,7 @@ namespace XRDataProcess
             //            if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, false, false))
             //                MyExcelHNDegree.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
             //            else
-            //                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //                ShowReportDataLoadError();
             //        }
             //    }
             //}
@@ -6957,7 +7147,7 @@ namespace XRDataProcess
             //        if (MyExcelHNDegree.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, true))
             //            MyExcelHNDegree.OutputDis_lf(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
             //        else
-            //            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+            //            ShowReportDataLoadError();
             //    }
             //}
         }
@@ -6975,7 +7165,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, true, false, true))
                             MyExcelDegreeSmall2018.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -6985,7 +7175,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, true))
                             MyExcelDegreeSmall2018.OutputPWI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -6995,7 +7185,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelDegreeSmall2018.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -7005,7 +7195,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelDegreeSmall2018.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -7017,7 +7207,7 @@ namespace XRDataProcess
                             MyExcelDegreeSmall2018.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -7027,7 +7217,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, true, true, true, true))
                             MyExcelDegreeSmall2018.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[6])
@@ -7037,7 +7227,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], false, false, false, false, true, true))
                             MyExcelDegreeSmall2018.OutputPBI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[6][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -7047,7 +7237,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                             MyExcelDegreeSmall2018.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[8])
@@ -7060,14 +7250,14 @@ namespace XRDataProcess
                             if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], false, false, false, false, false, false))
                                 MyExcelDegreeSmall2018.OutputPDMX_Empty(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         else
                         {
                             if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, true, false))
                                 MyExcelDegreeSmall2018.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                     }
                 }
@@ -7078,7 +7268,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[9][i], false, false, true, false, false, true))
                             MyExcelDegreeSmall2018.OutputMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[9][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[10])
@@ -7088,7 +7278,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[10][i], false, false, false, false, false, true, true))
                             MyExcelDegreeSmall2018.OutputMPD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[10][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[11])
@@ -7098,7 +7288,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[10][i], false, false, false, false, false, true, false, true))
                             MyExcelDegreeSmall2018.OutputGeoAlig(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[11][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -7111,7 +7301,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false))
                             MyExcelDegreeSmall2018.OutputRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -7121,7 +7311,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, true, false, false, true))
                             MyExcelDegreeSmall2018.OutputGXDIRIMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -7168,7 +7358,7 @@ namespace XRDataProcess
                             } 
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                    
                 } 
@@ -7185,7 +7375,7 @@ namespace XRDataProcess
                         MyExcelDegreeSmall2018.OutputZNDataRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 3)
@@ -7234,7 +7424,7 @@ namespace XRDataProcess
                         MyExcelDegreeSmall2018.OutputZJGTRoadType(excelApp, xlspath, _ProjectInfo, _DataDir, lenval[i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             //带GPS的重庆招商局报表模板
@@ -7259,7 +7449,7 @@ namespace XRDataProcess
                         }
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 5)
@@ -7272,7 +7462,7 @@ namespace XRDataProcess
                         //MyExcelDegree2018.OutputCountRut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 8)
@@ -7284,7 +7474,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, true, false, true))
                             MyExcelDegreeSmall2018.OutputRut_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -7294,7 +7484,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, true))
                             MyExcelDegreeSmall2018.OutputPWI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -7304,7 +7494,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelDegreeSmall2018.OutputIRI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -7314,7 +7504,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelDegreeSmall2018.OutputPCI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -7324,7 +7514,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, true, true, true, true))
                             MyExcelDegreeSmall2018.OutputPQI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[6])
@@ -7334,7 +7524,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], false, false, false, false, true, true))
                             MyExcelDegreeSmall2018.OutputPBI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[6][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[9])
@@ -7344,7 +7534,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[9][i], false, false, true, false, false, true))
                             MyExcelDegreeSmall2018.OutputMTD_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[9][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -7356,7 +7546,7 @@ namespace XRDataProcess
                     if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false, false))
                         MyExcelDegreeSmall2018.OutputPQI_HNJZ_ZHPD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 11)
@@ -7366,7 +7556,7 @@ namespace XRDataProcess
                     if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, true, true, true, false, false))
                         MyExcelDegreeSmall2018.OutputDis_CICS(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 12)
@@ -7380,7 +7570,7 @@ namespace XRDataProcess
                         MyExcelDegreeSmall2018.OutputDis_HPcsv_0(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
                 if (IsOutputxls[1])
@@ -7394,7 +7584,7 @@ namespace XRDataProcess
                             MyExcelDegreeSmall2018.OutputDis_HPcsv_1(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
 
@@ -7409,7 +7599,7 @@ namespace XRDataProcess
                             MyExcelDegreeSmall2018.OutputDis_HPcsv_2(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -7422,7 +7612,7 @@ namespace XRDataProcess
                             MyExcelDegreeSmall2018.OutputDis_HPcsv_Rut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -7435,7 +7625,7 @@ namespace XRDataProcess
                             MyExcelDegreeSmall2018.outPutDrCsv_WH(excelApp, xlspath, _ProjectInfo, _DataDir);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -7448,7 +7638,7 @@ namespace XRDataProcess
                             MyExcelDegreeSmall2018.outPutIriCsv_WH(excelApp, xlspath, _ProjectInfo, _DataDir);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -7464,7 +7654,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, false, false, false, false, false))
                             MyExcelDegreeSmall2018.outPutAutoTest_0(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -7476,7 +7666,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, false, false, false, true))
                             MyExcelDegreeSmall2018.outPutAutoTest_1(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -7486,7 +7676,7 @@ namespace XRDataProcess
                     if (MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, false, true, false, false, true, true))
                         MyExcelDegreeSmall2018.outPutAutoTest_2(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[3])
                 {
@@ -7495,7 +7685,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, false))
                             MyExcelDegreeSmall2018.outPutAutoTest_5(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -7507,7 +7697,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, true, false, false, false, false))
                             MyExcelDegreeSmall2018.outPutAutoTest_6(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //IRI平整度csv检测原始数据表格
@@ -7518,7 +7708,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, false))
                             MyExcelDegreeSmall2018.outPutAutoTest_7(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //空间定位数据csv检测原始数据表格
@@ -7529,7 +7719,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], false, false, false, false, false, false))
                             MyExcelDegreeSmall2018.outPutAutoTest_8(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -7543,7 +7733,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], false, false, false, false, false, false))
                             MyExcelDegreeSmall2018.outPutAutoTest_9(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                         _Setting.shieldMark = false;
                     }
                 }
@@ -7578,7 +7768,7 @@ namespace XRDataProcess
 
                                 }
                                 else
-                                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                    ShowReportDataLoadError();
                             }
                         }
                     }
@@ -7598,7 +7788,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false))
                             MyExcelDegreeSmall2018.OutputRoad_Hefei(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                     _Setting.hefeiOutExcel2 = false;
                 }
@@ -7613,7 +7803,7 @@ namespace XRDataProcess
                     if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 2, true, false, false, false, false, false))
                         MyExcelDegreeSmall2018.OutputDis_TH(excelApp, xlspath, _ProjectInfo, _DataDir, 2);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
             }
@@ -7626,7 +7816,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, true, false, false, false, true))
                             MyExcelDegreeSmall2018.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -7636,7 +7826,7 @@ namespace XRDataProcess
                         if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, false))
                             MyExcelDegreeSmall2018.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -7666,7 +7856,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -7676,7 +7866,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, true))
                             MyExcelDegree2018.OutputPWI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -7689,7 +7879,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -7699,7 +7889,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelDegree2018.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -7713,7 +7903,7 @@ namespace XRDataProcess
 
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -7724,7 +7914,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, true, true, true, true))
                             MyExcelDegree2018.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[6])
@@ -7737,7 +7927,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[7])
@@ -7747,7 +7937,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[7][i] / 10, true, false, false, false, false, false))
                             MyExcelDegree2018.OutputCPMSDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[7][i] / 10);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[8])
@@ -7759,7 +7949,7 @@ namespace XRDataProcess
                             if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], false, false, false, false, false, false))
                                 MyExcelDegree2018.OutputPDMX_Empty(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                     }
                     else
@@ -7770,7 +7960,7 @@ namespace XRDataProcess
                             if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[8][i], true, true, true, true, true, false))
                                 MyExcelDegree2018.OutputPDMX(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[8][i]);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                     }
                 }
@@ -7781,7 +7971,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[9][i], false, false, true, false, false, true))
                             MyExcelDegree2018.OutputMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[9][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[10])
@@ -7794,7 +7984,7 @@ namespace XRDataProcess
                         }
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[11])
@@ -7805,7 +7995,7 @@ namespace XRDataProcess
                             MyExcelDegree2018.OutputGeoAlig(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[11][i]);
 
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -7819,7 +8009,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false))
                             MyExcelDegree2018.OutputRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -7829,7 +8019,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, true, false, false, true))
                             MyExcelDegree2018.OutputGXDIRIMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -7845,7 +8035,7 @@ namespace XRDataProcess
                         MyExcelDegree2018.OutputZNDataRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 3)
@@ -7894,7 +8084,7 @@ namespace XRDataProcess
                         MyExcelDegree2018.OutputZJGTRoadType(excelApp, xlspath, _ProjectInfo, _DataDir, lenval[i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             //带GPS的重庆招商局报表模板
@@ -7923,7 +8113,7 @@ namespace XRDataProcess
                         }
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 5)
@@ -7936,7 +8126,7 @@ namespace XRDataProcess
                         //MyExcelDegree2018.OutputCountRut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 8)
@@ -7948,7 +8138,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, true, false, true))
                             MyExcelDegree2018.OutputRut_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -7958,7 +8148,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, true))
                             MyExcelDegree2018.OutputPWI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -7968,7 +8158,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelDegree2018.OutputIRI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -7978,7 +8168,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, true))
                             MyExcelDegree2018.OutputPCI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -7988,7 +8178,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, true, true, true, true))
                             MyExcelDegree2018.OutputPQI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[6])
@@ -7998,7 +8188,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], false, false, false, false, true, true))
                             MyExcelDegree2018.OutputPBI_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[6][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[9])
@@ -8008,7 +8198,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[9][i], false, false, true, false, false, true))
                             MyExcelDegree2018.OutputMTD_XMJH(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[9][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -8022,7 +8212,7 @@ namespace XRDataProcess
                         MyExcelDegree2018.OutputPQI_HNJZ_ZHPD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             //广东华路
@@ -8059,7 +8249,7 @@ namespace XRDataProcess
                             MyExcelDegree2018.OutputDis_HPcsv_0(excelApp, xlspath, _ProjectInfo, _DataDir, 1);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
 
@@ -8074,7 +8264,7 @@ namespace XRDataProcess
                             MyExcelDegree2018.OutputDis_HPcsv_IRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8088,7 +8278,7 @@ namespace XRDataProcess
                             MyExcelDegree2018.OutputDis_HPcsv_2(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8102,7 +8292,7 @@ namespace XRDataProcess
                             MyExcelDegree2018.OutputDis_HPcsv_Rut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8115,7 +8305,7 @@ namespace XRDataProcess
                             MyExcelDegree2018.outPutDrCsv_WH(excelApp, xlspath, _ProjectInfo, _DataDir);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8128,7 +8318,7 @@ namespace XRDataProcess
                             MyExcelDegree2018.outPutIriCsv_WH(excelApp, xlspath, _ProjectInfo, _DataDir);
                         }
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8145,7 +8335,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false))
                             MyExcelDegree2018.OutputRoad_Hefei(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                     _Setting.hefeiOutExcel2 = false;
                 }
@@ -8163,7 +8353,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, false, false, false, false, false))
                             MyExcelDegree2018.outPutAutoTest_0(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8175,7 +8365,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, true, false, false, false, true))
                             MyExcelDegree2018.outPutAutoTest_1(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8186,7 +8376,7 @@ namespace XRDataProcess
                     if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1, false, true, false, false, true, true))
                         MyExcelDegree2018.outPutAutoTest_2(excelApp, xlspath, _ProjectInfo, _DataDir);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[3])
                 {
@@ -8195,7 +8385,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, false))
                             MyExcelDegree2018.outPutAutoTest_5(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
                 }
@@ -8207,7 +8397,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, true, false, false, false, false))
                             MyExcelDegree2018.outPutAutoTest_6(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //IRI平整度csv检测原始数据表格
@@ -8218,7 +8408,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, false))
                             MyExcelDegree2018.outPutAutoTest_7(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //空间定位数据csv检测原始数据表格
@@ -8229,7 +8419,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], false, false, false, false, false, false))
                             MyExcelDegree2018.outPutAutoTest_8(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 //rut 0.1m
@@ -8239,7 +8429,7 @@ namespace XRDataProcess
                     if (MyExcelDegree2018.InitProDataD(_DataDir, _ProjectInfo, 0.1f, true, true, true, true, true, true))
                         MyExcelDegree2018.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, 0.1);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
 
                 }
 
@@ -8256,7 +8446,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 2, true, false, false, false, false, false))
                             MyExcelDegree2018.OutputDis_TH(xlspath, _ProjectInfo, _DataDir, 2);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
 
                     }
                 }
@@ -8268,7 +8458,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 2, true, false, false, false, false, false))
                             MyExcelDegree2018.OutputDis_THSum(excelApp, xlspath, _ProjectInfo, _DataDir, 2);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
 
                     }
                 }
@@ -8283,7 +8473,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, true, false, false, false, true))
                             MyExcelDegree2018.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -8293,7 +8483,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, false))
                             MyExcelDegree2018.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -8306,7 +8496,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, false, false, false, true))
                             MyExcelDegree2018.OutputChongQingDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
 
 
@@ -8322,7 +8512,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, false, false, false, false, true))
                             MyExcelDegree2018.江西公路沥青病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -8332,7 +8522,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, true))
                             MyExcelDegree2018.江西公路水泥病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 _Setting.banMarkSign = true;
@@ -8343,7 +8533,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
                             MyExcelDegree2018.江西平整度(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -8353,7 +8543,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], false, false, false, false, false, true, IsMeanMPD: true))
                             MyExcelDegree2018.江西磨耗(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -8363,7 +8553,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], false, false, false, false, true, false))
                             MyExcelDegree2018.江西跳车(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -8373,7 +8563,7 @@ namespace XRDataProcess
                         if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], false, false, false, true, false, true))
                             MyExcelDegree2018.江西车辙(excelApp, xlspath, _ProjectInfo, _DataDir);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 _Setting.banMarkSign = false;
@@ -8390,7 +8580,7 @@ namespace XRDataProcess
                         MyExcelDegree2001.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[3])
@@ -8402,7 +8592,7 @@ namespace XRDataProcess
                         MyExcelDegree2001.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             if (IsOutputxls[4])
@@ -8414,7 +8604,7 @@ namespace XRDataProcess
                         MyExcelDegree2001.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                     }
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
         }
@@ -8428,7 +8618,7 @@ namespace XRDataProcess
                     MyExcelCity.OutputGPSAll2Xls_2_Dmi(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                 }
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
             }
             else if (_Setting.ExcelType == 0)
             {
@@ -8437,49 +8627,49 @@ namespace XRDataProcess
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, false, false, true, true, _Setting.PartType, false, false))
                         MyExcelCity.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[1])
                 {
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, false, true, false, false, _Setting.PartType, false, false))
                         MyExcelCity.OutputMTD(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[2])
                 {
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, true, false, false, false, _Setting.PartType, false, false))
                         MyExcelCity.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[3])
                 {
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, false, false, false, false, _Setting.PartType, false, false))
                         MyExcelCity.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[4])
                 {
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, false, false, false, false, _Setting.PartType, false, false))
                         MyExcelCity.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[5])
                 {
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, true, false, false, false, _Setting.PartType, false, false))
                         MyExcelCity.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[6])
                 {
                     if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, false, true, false, false, _Setting.PartType, false, false))
                         MyExcelCity.OutputPWI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
 
 
@@ -8489,17 +8679,17 @@ namespace XRDataProcess
                 if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, true, true, true, false, _Setting.PartType, false, true))
                     MyExcelCity.OutputSHPG2Xls(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len, laneinfo);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
 
                 if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, 10, false, true, true, false, false, 0, true, true))
                     MyExcelCity.OutputSHPG2Xls(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
 
                 if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, 1, false, false, false, true, false, 0, false, false))
                     MyExcelCity.OutputSHPG2Xls(excelApp, xlspath, _ProjectInfo, _DataDir, 1);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
             }
 
         }
@@ -8512,49 +8702,49 @@ namespace XRDataProcess
                     if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, false, false, true, true, _Setting.PartType, false, false))
                         MyExcelCitySH2013.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[1])
                 {
                     if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, false, true, false, false, _Setting.PartType, false, false))
                         MyExcelCitySH2013.OutputMTD(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[2])
                 {
                     if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, true, false, false, false, _Setting.PartType, false, false))
                         MyExcelCitySH2013.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[3])
                 {
                     if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, false, false, false, false, _Setting.PartType, false, false))
                         MyExcelCitySH2013.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[4])
                 {
                     if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, false, false, false, false, _Setting.PartType, false, false))
                         MyExcelCitySH2013.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[5])
                 {
                     if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, true, false, false, false, _Setting.PartType, false, false))
                         MyExcelCitySH2013.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[6])
                 {
                     if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, false, false, true, false, false, _Setting.PartType, false, false))
                         MyExcelCitySH2013.OutputPWI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                     else
-                        MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 7)
@@ -8562,17 +8752,17 @@ namespace XRDataProcess
                 if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, true, true, true, false, _Setting.PartType, false, true))
                     MyExcelCitySH2013.OutputSHPG2Xls(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len, laneinfo);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
 
                 if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, 10, false, true, true, false, false, 0, true, true))
                     MyExcelCitySH2013.OutputSHPG2Xls(excelApp, xlspath, _ProjectInfo, _DataDir, 10);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
 
                 if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, 1, false, false, false, true, false, 0, false, false))
                     MyExcelCitySH2013.OutputSHPG2Xls(excelApp, xlspath, _ProjectInfo, _DataDir, 1);
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
             }
         }
         private void GenerateExcel_City_SH2013(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls)
@@ -8586,7 +8776,7 @@ namespace XRDataProcess
                         if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], false, false, false, true, true, _Setting.PartType, false, false))
                             MyExcelCitySH2013.OutputRut(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[1])
@@ -8596,7 +8786,7 @@ namespace XRDataProcess
                         if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, _Setting.PartType, false, false))
                             MyExcelCitySH2013.OutputMTD(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -8606,7 +8796,7 @@ namespace XRDataProcess
                         if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, _Setting.PartType, false, false))
                             MyExcelCitySH2013.OutputIRI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[2][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[3])
@@ -8616,7 +8806,7 @@ namespace XRDataProcess
                         if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, _Setting.PartType, false, false))
                             MyExcelCitySH2013.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[4])
@@ -8626,7 +8816,7 @@ namespace XRDataProcess
                         if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], true, false, false, false, false, _Setting.PartType, false, false))
                             MyExcelCitySH2013.OutputDis(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[4][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[5])
@@ -8636,7 +8826,7 @@ namespace XRDataProcess
                         if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, false, false, false, _Setting.PartType, false, false))
                             MyExcelCitySH2013.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[6])
@@ -8646,7 +8836,7 @@ namespace XRDataProcess
                         if (MyExcelCitySH2013.InitProData(_DataDir, _ProjectInfo, xlslen[6][i], false, false, true, false, false, _Setting.PartType, false, false))
                             MyExcelCitySH2013.OutputPWI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[6][i]);
                         else
-                            MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                            ShowReportDataLoadError();
                     }
                 }
             }
@@ -8661,6 +8851,7 @@ namespace XRDataProcess
         /// <param name="IsOutputxls">是否输出该指标，数组</param>
         public void GenerateExcel(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls, LaneProjectClass laneinfo = null)
         {
+            _shownReportDataIssueSignatures.Clear();
             if (!_Setting.needSub)
             {
                 if (LoadProjInfoData() == false) return;
@@ -8696,7 +8887,7 @@ namespace XRDataProcess
                             if (MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, 10, true, true, false, true, false, true))
                                 MyExcelDegreeSmall2018.outPutAutoTest(excelApp, xlspath, _ProjectInfo, _DataDir);
                             else
-                                MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                                ShowReportDataLoadError();
                         }
                         else
                         {
@@ -8773,7 +8964,7 @@ namespace XRDataProcess
                     MyExcelDegree2007.OutputBkDis(excelApp, xlspath, _ProjectInfo, _DataDir);
                 }
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
 
             }
             else if (_Setting.ParmStyle == StandardParmType.DegreeRoad2018)
@@ -8783,7 +8974,7 @@ namespace XRDataProcess
                     MyExcelDegree2018.OutputBkDis(excelApp, xlspath, _ProjectInfo, _DataDir);
                 }
                 else
-                    MessageBox.Show("加载IRM数据失败，请先计算IRM！");
+                    ShowReportDataLoadError();
             }
             else
             {
@@ -11021,6 +11212,7 @@ namespace XRDataProcess
             {
                 string msg = string.Format("缺少文件夹：{0}", campath);
                 WriteCheckRes(msg, ref errorProjectInfo);
+                return;
             }
 
             int imgnum = 0;
@@ -11031,6 +11223,8 @@ namespace XRDataProcess
                 FileInfo[] imgfiles = imgdir.GetFiles("*.jpg");
                 imgnum = imgnum + imgfiles.Length;
             }
+
+            CheckImageSequence(campath, idx, imgdis, ref errorProjectInfo);
 
             imgnum = imgnum * imgdis;
             if (imgnum < _ProjectInfo._EndDmi - imgdis * 5)
@@ -11096,6 +11290,148 @@ namespace XRDataProcess
                     WriteCheckRes(msg, ref errorProjectInfo);
                 }
             }
+        }
+
+        /// <summary>
+        /// 检查采集图像分包中的序号是否连续。采集端每个非末包固定保存 1000 张，
+        /// 因而可以精确定位非末包中的首张、末张和中间缺图；末包只检查已出现序号之间的断号。
+        /// </summary>
+        private void CheckImageSequence(string cameraPath, int cameraIndex, int imageDistance, ref List<string> errorProjectInfo)
+        {
+            const int imageFolderCapacity = 1000;
+            Regex folderNamePattern = new Regex(@"^Image_(\d+)$", RegexOptions.IgnoreCase);
+            Regex imageNamePattern = new Regex(@"^(\d+)_.*\.jpg$", RegexOptions.IgnoreCase);
+
+            List<ImageFolderInfo> imageFolders = new List<ImageFolderInfo>();
+            foreach (DirectoryInfo directory in new DirectoryInfo(cameraPath).GetDirectories())
+            {
+                System.Text.RegularExpressions.Match folderMatch = folderNamePattern.Match(directory.Name);
+                if (folderMatch.Success)
+                {
+                    imageFolders.Add(new ImageFolderInfo
+                    {
+                        Directory = directory,
+                        Sequence = int.Parse(folderMatch.Groups[1].Value)
+                    });
+                }
+            }
+
+            if (imageDistance <= 0)
+            {
+                string msg = string.Format("图像检查失败：{0}，Camera{1} 的拍照距离无效：{2}", cameraPath, cameraIndex, imageDistance);
+                WriteCheckRes(msg, ref errorProjectInfo);
+                return;
+            }
+
+            imageFolders = imageFolders.OrderBy(folder => folder.Sequence).ToList();
+            int expectedImageCount = _ProjectInfo._EndDmi / imageDistance;
+            int expectedFolderCount = expectedImageCount == 0 ? 0 : (expectedImageCount - 1) / imageFolderCapacity + 1;
+            Dictionary<int, ImageFolderInfo> imageFolderBySequence = new Dictionary<int, ImageFolderInfo>();
+            foreach (IGrouping<int, ImageFolderInfo> folderGroup in imageFolders.GroupBy(folder => folder.Sequence))
+            {
+                if (folderGroup.Count() > 1)
+                {
+                    string msg = string.Format("图像目录序号重复：{0}，目录：{1}", cameraPath,
+                        string.Join("、", folderGroup.Select(folder => folder.Directory.Name)));
+                    WriteCheckRes(msg, ref errorProjectInfo);
+                }
+                imageFolderBySequence[folderGroup.Key] = folderGroup.First();
+            }
+            for (int folderSequence = 0; folderSequence < expectedFolderCount; ++folderSequence)
+            {
+                if (!imageFolderBySequence.ContainsKey(folderSequence))
+                {
+                    int expectedImageCountInFolder = Math.Min(imageFolderCapacity, expectedImageCount - folderSequence * imageFolderCapacity);
+                    string msg = string.Format("图像目录缺失：{0}，Camera{1}，缺少 Image_{2:D4}（目录内图像序号 000-{3:D3}，{4}张）",
+                        cameraPath, cameraIndex, folderSequence, expectedImageCountInFolder - 1, expectedImageCountInFolder);
+                    WriteCheckRes(msg, ref errorProjectInfo);
+                }
+            }
+
+            for (int i = 0; i < imageFolders.Count; ++i)
+            {
+                ImageFolderInfo imageFolder = imageFolders[i];
+                Dictionary<int, List<string>> imageFilesBySequence = new Dictionary<int, List<string>>();
+                foreach (FileInfo imageFile in imageFolder.Directory.GetFiles())
+                {
+                    if (!string.Equals(imageFile.Extension, ".jpg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    System.Text.RegularExpressions.Match imageMatch = imageNamePattern.Match(imageFile.Name);
+                    if (!imageMatch.Success)
+                    {
+                        string msg = string.Format("图像文件名无法识别序号：{0}", imageFile.FullName);
+                        WriteCheckRes(msg, ref errorProjectInfo);
+                        continue;
+                    }
+
+                    int imageSequence = int.Parse(imageMatch.Groups[1].Value);
+                    if (!imageFilesBySequence.ContainsKey(imageSequence))
+                    {
+                        imageFilesBySequence.Add(imageSequence, new List<string>());
+                    }
+                    imageFilesBySequence[imageSequence].Add(imageFile.Name);
+                }
+
+                foreach (KeyValuePair<int, List<string>> item in imageFilesBySequence.Where(item => item.Value.Count > 1))
+                {
+                    string msg = string.Format("图像序号重复：{0}，序号 {1:D3}，文件：{2}", imageFolder.Directory.FullName,
+                        item.Key, string.Join("、", item.Value));
+                    WriteCheckRes(msg, ref errorProjectInfo);
+                }
+
+                int expectedLastSequence = imageFolder.Sequence < expectedFolderCount
+                    ? Math.Min(imageFolderCapacity - 1, expectedImageCount - imageFolder.Sequence * imageFolderCapacity - 1)
+                    : -1;
+
+                if (expectedLastSequence >= 0)
+                {
+                    List<int> missingSequences = new List<int>();
+                    for (int imageSequence = 0; imageSequence <= expectedLastSequence; ++imageSequence)
+                    {
+                        if (!imageFilesBySequence.ContainsKey(imageSequence))
+                        {
+                            missingSequences.Add(imageSequence);
+                        }
+                    }
+
+                    if (missingSequences.Count > 0)
+                    {
+                        string msg = string.Format("图像缺失：{0}，Camera{1}，缺少图像序号 {2}（{3}张）",
+                            imageFolder.Directory.FullName, cameraIndex, FormatImageSequenceRanges(missingSequences), missingSequences.Count);
+                        WriteCheckRes(msg, ref errorProjectInfo);
+                    }
+                }
+            }
+        }
+
+        private static string FormatImageSequenceRanges(List<int> sequences)
+        {
+            List<string> ranges = new List<string>();
+            int rangeStart = sequences[0];
+            int rangeEnd = rangeStart;
+            for (int i = 1; i < sequences.Count; ++i)
+            {
+                if (sequences[i] == rangeEnd + 1)
+                {
+                    rangeEnd = sequences[i];
+                    continue;
+                }
+
+                ranges.Add(rangeStart == rangeEnd ? rangeStart.ToString("D3") : string.Format("{0:D3}-{1:D3}", rangeStart, rangeEnd));
+                rangeStart = sequences[i];
+                rangeEnd = rangeStart;
+            }
+            ranges.Add(rangeStart == rangeEnd ? rangeStart.ToString("D3") : string.Format("{0:D3}-{1:D3}", rangeStart, rangeEnd));
+            return string.Join("、", ranges);
+        }
+
+        private class ImageFolderInfo
+        {
+            public DirectoryInfo Directory { get; set; }
+            public int Sequence { get; set; }
         }
 
         private void CheckRutData(string fpath, int idx, ref List<string> errorProjectInfo)
@@ -11240,6 +11576,7 @@ namespace XRDataProcess
             //  MessageBox.Show(msg);
             msg = msg + "\n";
             File.AppendAllText(MainForm.chktxt_fpath + "\\数据检查结果.txt", msg);
+            errorProjectInfo.Add(msg.TrimEnd('\r', '\n'));
         }
 
         private void dockPanel_Map_Click(object sender, EventArgs e)

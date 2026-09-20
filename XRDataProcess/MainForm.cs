@@ -90,9 +90,7 @@ namespace XRDataProcess
 
         private List<SingleProject> _Projects;
         private SingleProject _CurProject;
-        private bool _isMainLayoutSafeToSave = true;
-        private bool _isUsingDefaultMainLayout;
-        private bool _defaultLayoutResizeQueued;
+       
 
         public static string chktxt_fpath = null;
 
@@ -110,10 +108,7 @@ namespace XRDataProcess
                                                       // 一行代码，解决灰色区 + 控件拖不动
             this.DpiChanged += (s, e) => ribbonControl1.Width = this.ClientSize.Width;
             InitializeComponent();
-            if (File.Exists(_layoutpath))
-            {
-                // dockManager_main.RestoreLayoutFromXml(_layoutpath);
-            }
+            
 
             _Setting.ReadData();
 
@@ -173,8 +168,14 @@ namespace XRDataProcess
             string text =    e.Info?.Text;
         }
 
+        // 恢复取消前的版本显示时，避免重复触发确认弹窗。
+        private bool _restoringParmStyle;
+
         private void bar_ParmStyle_EditValueChanged(object sender, EventArgs e)
         {
+            if (_restoringParmStyle || this.bar_ParmStyle.EditValue == null)
+                return;
+
             string cstr = this.bar_ParmStyle.EditValue.ToString();
             if (cstr == Framework.Other.MyGlobal.Global.g_ParmStyles[(int)_Setting.ParmStyle])
             {
@@ -208,6 +209,18 @@ namespace XRDataProcess
                     System.Windows.Forms.Application.Exit();
                     System.Diagnostics.Process.Start(System.Reflection.Assembly.GetExecutingAssembly().Location);
                 }
+                else
+                {
+                    _restoringParmStyle = true;
+                    try
+                    {
+                        this.bar_ParmStyle.EditValue = Framework.Other.MyGlobal.Global.g_ParmStyles[(int)_Setting.ParmStyle];
+                    }
+                    finally
+                    {
+                        _restoringParmStyle = false;
+                    }
+                }
             }
         }
         private AlertControl alertControl;
@@ -233,7 +246,7 @@ namespace XRDataProcess
         private void MainForm_Load(object sender, EventArgs e)
         {
             ShowUpdateAlertIfFirstTime();
-            RestoreMainLayoutSafely();
+        
                 // 方法 2.1：将 Icon 属性设置为 null
 #if 隐藏公司相关信息
             this.Icon = null;
@@ -246,15 +259,8 @@ namespace XRDataProcess
 
             barButtonItem39.Visibility = BarItemVisibility.Never;
             LoadUISetting();
-
-
-            dockPanel_main_data.Visibility = DevExpress.XtraBars.Docking.DockVisibility.Visible;
-            dockPanel_main_Plist.Width = 200;
-            if (this.Width > 250)
-            {
-                dockPanel_main_data.Width = this.Width - dockPanel_main_Plist.Width;
-            }
-            QueueDefaultLayoutResize();
+            // 恢复主界面布局
+            RestoreMainLayout();
             if (_Setting.ParmStyle == StandardParmType.DegreeRoad2018 && _Setting.SelectDrawDis == 1)
             {
                 barButtonItem31.Visibility = BarItemVisibility.Always;
@@ -370,11 +376,9 @@ namespace XRDataProcess
                     break;
             }
             this.Text = string.Format("{0} 【{1}】", this.Text, standard);
-            this.bar_ParmStyle.Edit.NullText = Framework.Other.MyGlobal.Global.g_ParmStyles[(int)_Setting.ParmStyle];
-             
-
+            this.bar_ParmStyle.Edit.NullText = Framework.Other.MyGlobal.Global.g_ParmStyles[(int)_Setting.ParmStyle]; 
         }
-
+        
      
         /// <summary>
         /// 获取用户专属的布局文件完整路径（%LocalAppData%）
@@ -385,6 +389,116 @@ namespace XRDataProcess
             string appFolder = Path.Combine(localAppData, "夕睿光电", "内业数据处理软件");
             Directory.CreateDirectory(appFolder);               // 确保目录存在
             return Path.Combine(appFolder, _layoutFileName);
+        }
+
+        private void ApplyDefaultMainLayout()
+        {
+            dockManager_main.BeginUpdate();
+
+            try
+            {
+                // 允许 DockPanel 占据中央 Fill 区域
+                dockManager_main.DockingOptions.AllowDockToCenter =
+                    DevExpress.Utils.DefaultBoolean.True;
+
+                // 工程列表
+                dockPanel_main_Plist.Visibility = DockVisibility.Visible;
+                dockPanel_main_Plist.DockTo(DockingStyle.Left);
+                dockPanel_main_Plist.Width = 200;
+
+                // 工程数据
+                dockPanel_main_data.Visibility = DockVisibility.Visible;
+                dockPanel_main_data.DockTo(DockingStyle.Fill);
+            }
+            finally
+            {
+                dockManager_main.EndUpdate();
+            }
+
+            dockManager_main.ForceInitialize();
+        }
+
+        private void RestoreMainLayout()
+        {
+            string userPath = GetUserLayoutPath();
+
+            // 没有用户布局 -> 使用代码默认布局
+            if (!File.Exists(userPath))
+            {
+                ApplyDefaultMainLayout();
+                return;
+            }
+
+            try
+            {
+                // 防止 XML 中的旧值覆盖这个关键选项
+                dockManager_main.DockingOptions.AllowDockToCenter =
+                    DevExpress.Utils.DefaultBoolean.True;
+
+                dockManager_main.RestoreLayoutFromXml(userPath);
+
+                // 恢复以后再强制保证允许中央停靠
+                dockManager_main.DockingOptions.AllowDockToCenter =
+                    DevExpress.Utils.DefaultBoolean.True;
+
+                dockManager_main.ForceInitialize();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("用户布局恢复失败：" + ex.Message);
+
+                // 损坏的布局不要下次继续加载
+                try
+                {
+                    string badPath =
+                        userPath + ".bad." +
+                        DateTime.Now.ToString("yyyyMMddHHmmss");
+
+                    File.Move(userPath, badPath);
+                }
+                catch
+                {
+                }
+
+                // 恢复失败 -> 使用代码默认布局
+                ApplyDefaultMainLayout();
+            }
+        }
+        private void SaveMainLayout()
+        {
+            try
+            {
+                string userPath = GetUserLayoutPath();
+
+                dockManager_main.SaveLayoutToXml(userPath);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("保存主界面布局失败：" + ex.Message);
+            }
+        }
+        private void ResetMainLayout()
+        {
+            string userPath = GetUserLayoutPath();
+
+            // 删除当前用户自定义布局
+            try
+            {
+                if (File.Exists(userPath))
+                {
+                    File.Delete(userPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("删除用户布局失败：" + ex.Message);
+            }
+
+            // 直接使用代码定义的标准布局
+            ApplyDefaultMainLayout();
+
+            // 立即保存，保证下次启动仍然是默认布局
+            SaveMainLayout();
         }
 
         private void barButtonItem60_ItemClick(object sender, ItemClickEventArgs e)
@@ -399,195 +513,12 @@ namespace XRDataProcess
                 XtraMessageBox.Show("无法打开用户目录：" + ex.Message, "提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
-        
-        
-        /// <summary>
-         /// 首次运行时把默认布局复制到用户目录
-         /// </summary>
-        private void EnsureDefaultLayoutCopied()
-        {
-            string userPath = GetUserLayoutPath();
-            string defaultPath = GetDefaultLayoutPath();
-
-            if (!File.Exists(userPath) && File.Exists(defaultPath))
-            {
-                try
-                {
-                    File.Copy(defaultPath, userPath);
-                }
-                catch { /* 复制失败也不影响主流程 */ }
-            }
-        }
-        private const string _layoutpath = "MainLayout.xml";
-        private const string _layoutpathdefault = "MainDefaultLayout.xml";
-
-
-        private const string _layoutFileName = "MainLayout.xml";        // 运行时布局
-        private const string _layoutDefaultFileName = "MainDefaultLayout.xml"; // 安装目录的默认布局
-        /// <summary>
-        /// 获取安装目录下的默认布局路径（只读）
-        /// </summary>
-        private string GetDefaultLayoutPath()
-        {
-            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _layoutDefaultFileName);
-        }
-
-        private void RestoreMainLayoutSafely()
-        {
-            string userLayoutPath = GetUserLayoutPath();
-            string defaultLayoutPath = GetDefaultLayoutPath();
-
-            if (File.Exists(userLayoutPath))
-            {
-                if (TryRestoreLayout(userLayoutPath, "用户主界面布局"))
-                {
-                    _isMainLayoutSafeToSave = true;
-                    _isUsingDefaultMainLayout = false;
-                    return;
-                }
-
-                BackupBadLayoutFile(userLayoutPath);
-                if (File.Exists(defaultLayoutPath) && TryRestoreLayout(defaultLayoutPath, "默认主界面布局"))
-                {
-                    // 默认布局属于软件安装目录；本次仅用于兜底显示，不能写回用户布局。
-                    _isMainLayoutSafeToSave = false;
-                    _isUsingDefaultMainLayout = true;
-                    return;
-                }
-
-                _isMainLayoutSafeToSave = false;
-                _isUsingDefaultMainLayout = false;
-                return;
-            }
-
-            if (File.Exists(defaultLayoutPath) && TryRestoreLayout(defaultLayoutPath, "默认主界面布局"))
-            {
-                _isMainLayoutSafeToSave = false;
-                _isUsingDefaultMainLayout = true;
-                return;
-            }
-
-            _isMainLayoutSafeToSave = false;
-            _isUsingDefaultMainLayout = false;
-        }
-
-        private bool TryRestoreLayout(string layoutPath, string layoutName)
-        {
-            try
-            {
-                ValidateLayoutFile(layoutPath);
-                dockManager_main.RestoreLayoutFromXml(layoutPath);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine(layoutName + "恢复失败: " + ex.Message);
-                return false;
-            }
-        }
-
-        private void SaveMainLayoutSafely()
-        {
-            if (!_isMainLayoutSafeToSave)
-            {
-                System.Diagnostics.Debug.WriteLine("跳过主界面布局保存: 本次启动未能恢复有效布局。");
-                return;
-            }
-
-            string userLayoutPath = GetUserLayoutPath();
-            string tempPath = userLayoutPath + ".tmp";
-
-            try
-            {
-                using (FileStream stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    dockManager_main.SaveLayoutToStream(stream);
-                }
-
-                ValidateLayoutFile(tempPath);
-
-                if (File.Exists(userLayoutPath))
-                {
-                    File.Replace(tempPath, userLayoutPath, null, true);
-                }
-                else
-                {
-                    File.Move(tempPath, userLayoutPath);
-                }
-            }
-            finally
-            {
-                TryDeleteFile(tempPath);
-            }
-        }
-
-        private static void ValidateLayoutFile(string layoutPath)
-        {
-            FileInfo fileInfo = new FileInfo(layoutPath);
-            if (!fileInfo.Exists || fileInfo.Length == 0)
-            {
-                throw new InvalidDataException("布局文件为空。");
-            }
-
-            System.Xml.XmlReaderSettings settings = new System.Xml.XmlReaderSettings
-            {
-                DtdProcessing = System.Xml.DtdProcessing.Prohibit
-            };
-
-            using (System.Xml.XmlReader reader = System.Xml.XmlReader.Create(layoutPath, settings))
-            {
-                while (reader.Read())
-                {
-                }
-            }
-        }
-
-        private static void BackupBadLayoutFile(string layoutPath)
-        {
-            try
-            {
-                if (!File.Exists(layoutPath))
-                {
-                    return;
-                }
-
-                string folder = Path.GetDirectoryName(layoutPath);
-                string fileName = Path.GetFileNameWithoutExtension(layoutPath);
-                string extension = Path.GetExtension(layoutPath);
-                string backupPath = Path.Combine(folder, string.Format("{0}.bad.{1:yyyyMMddHHmmssfff}{2}", fileName, DateTime.Now, extension));
-                File.Move(layoutPath, backupPath);
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("备份损坏布局失败: " + ex.Message);
-            }
-        }
-
-        private static void TryDeleteFile(string path)
-        {
-            try
-            {
-                if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("删除临时布局文件失败: " + ex.Message);
-            }
-        }
+        private const string _layoutFileName = "MainLayout_v2.xml";
+         
 
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            try
-            {
-                SaveMainLayoutSafely();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("保存布局失败: " + ex.Message);
-            }
+            SaveMainLayout();
         }
         private void MainForm_FormClosed(object sender, FormClosedEventArgs e)
         {
@@ -609,46 +540,7 @@ namespace XRDataProcess
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine("MainForm_FormClosed 错误: " + ex.Message);
-            }
-
-
-
-            //try
-            //{
-            //    // 1. 项目相关保存（保持原有逻辑）
-            //    if (_CurProject != null)
-            //    {
-            //        _CurProject.SaveCurDisease();
-            //        _CurProject.SingleProject_FormClosed(null, e);
-            //    }
-
-            //    // 2. 皮肤设置保存
-            //    _Setting.SkinName = this.defaultLookAndFeel1.LookAndFeel.SkinName;
-            //    _Setting.WriteData();
-
-            //    // 3. 布局保存（关键改动）
-            //    // 3.1 确保默认布局已复制（仅第一次需要）
-            //    EnsureDefaultLayoutCopied();
-
-            //    // 3.2 读取布局前先恢复（如果用户目录有文件则使用它）
-            //    string userLayoutPath = GetUserLayoutPath();
-            //    if (File.Exists(userLayoutPath))
-            //    {
-            //        try { dockManager_main.RestoreLayoutFromXml(userLayoutPath); } catch { }
-            //    }
-
-            //    // 3.3 保存当前布局到用户目录（一定有写权限）
-            //    dockManager_main.SaveLayoutToXml(userLayoutPath);
-            //}
-            //catch (Exception ex)
-            //{
-            //    // 防止任何异常导致程序崩溃，可记录日志
-            //    System.Diagnostics.Debug.WriteLine("MainForm_FormClosed 错误: " + ex.Message);
-            //    // 如果你用了 log4net：
-            //    // log.Error("MainForm_FormClosed 异常", ex);
-            //}
-
-          
+            } 
         }
         SortedList<string, SingleProject> sotedList = new SortedList<string, SingleProject>();
         private void LoadUISetting()
@@ -758,7 +650,7 @@ namespace XRDataProcess
                 _Setting.DefaultPath = selectPath;
                 _Setting.WriteData();
 
-                dockPanel_main_data.Controls.Clear();
+                ClearMainDataHost();
                 treeView_main.Nodes.Clear();
                 _Projects.Clear();
 
@@ -1135,6 +1027,19 @@ namespace XRDataProcess
             return projects;
         }
         private TreeNode lastSelectedNode = null;
+
+
+        private void ClearMainDataHost()
+        {
+            if (dockPanel3_Container == null ||
+                dockPanel3_Container.IsDisposed)
+            {
+                return;
+            }
+
+            dockPanel3_Container.Controls.Clear();
+        }
+
         private void treeView_main_AfterSelect(object sender, TreeViewEventArgs e)
         {
             if (treeView_main.SelectedNode != null
@@ -1157,41 +1062,38 @@ namespace XRDataProcess
                         lastSelectedNode = e.Node;
                     }
 
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     if (_CurProject!=null)
                     {
                         _CurProject.SaveCurDisease();
 
                     }
                     _CurProject = _Projects[treeView_main.SelectedNode.Index];
+
+
                     _CurProject.TopLevel = false;
-                    _CurProject.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
-                    dockPanel_main_data.Controls.Add(_CurProject);
+                    _CurProject.FormBorderStyle = FormBorderStyle.None;
+
+                    // 正确：放到 DevExpress 的 ControlContainer 里面
+                    dockPanel3_Container.Controls.Add(_CurProject);
+
+                    // 让 WinForms 自己负责跟随父容器尺寸
                     _CurProject.Dock = DockStyle.Fill;
-                    _CurProject.Height = this.dockPanel_main_data.Height;
-                    var dock = dockPanel_main_data.Dock;
-                    var vis = dockPanel_main_data.Visibility;
+
                     _CurProject.Show();
 
                 }
-                catch (System.Exception)
+                catch (System.Exception ex)
                 {
-
+                    MessageBox.Show(
+            "工程界面初始化失败：\r\n\r\n" + ex,
+            "加载工程失败",
+                     MessageBoxButtons.OK,
+                 MessageBoxIcon.Error);
                 }
 
             }
-            try
-            {
-                //if (File.Exists(_layoutpathdefault))
-                //{
-                //    dockManager_main.RestoreLayoutFromXml(_layoutpathdefault);
-                //}
-                _CurProject.RestoreSavedLayout();
-            }
-            catch (Exception)
-            {
-                // 处理异常
-            }
+            
         }
 
         private void dockPanel_main_Plist_Collapsed(object sender, DevExpress.XtraBars.Docking.DockPanelEventArgs e)
@@ -1589,81 +1491,36 @@ namespace XRDataProcess
 
         private void MainForm_SizeChanged(object sender, EventArgs e)
         {
-            QueueDefaultLayoutResize();
+             
         }
 
-        private void QueueDefaultLayoutResize()
-        {
-            if (!_isUsingDefaultMainLayout || _defaultLayoutResizeQueued || !IsHandleCreated || IsDisposed)
-            {
-                return;
-            }
+        
 
-            _defaultLayoutResizeQueued = true;
-            BeginInvoke((MethodInvoker)delegate
-            {
-                _defaultLayoutResizeQueued = false;
-                ApplyDefaultMainLayoutSize();
-            });
-        }
-
-        private void ApplyDefaultMainLayoutSize()
-        {
-            if (!_isUsingDefaultMainLayout || IsDisposed)
-            {
-                return;
-            }
-
-            dockManager_main.BeginUpdate();
-            try
-            {
-                dockPanel_main_Plist.Dock = DockingStyle.Left;
-                dockPanel_main_Plist.Visibility = DockVisibility.Visible;
-                dockPanel_main_Plist.Width = 200;
-
-                dockPanel_main_data.Dock = DockingStyle.Fill;
-                dockPanel_main_data.Visibility = DockVisibility.Visible;
-            }
-            finally
-            {
-                dockManager_main.EndUpdate();
-            }
-
-            dockManager_main.ForceInitialize();
-            if (_CurProject != null && !_CurProject.IsDisposed)
-            {
-                _CurProject.Dock = DockStyle.Fill;
-                _CurProject.Size = dockPanel_main_data.ClientSize;
-            }
-        }
+        
         private int _lastWidth = 0;
         private int _lastHeight = 0;
         protected  override void OnResizeEnd(EventArgs e)
         {
-
+            base.OnResizeEnd(e);
 
             int currentWidth = this.Width;
             int currentHeight = this.Height;
 
-            // 检查尺寸变化是否超过阈值
-            if (Math.Abs(currentWidth - _lastWidth) > 50 || Math.Abs(currentHeight - _lastHeight) > 50)
+            if (Math.Abs(currentWidth - _lastWidth) > 50 ||
+                Math.Abs(currentHeight - _lastHeight) > 50)
             {
                 _lastWidth = currentWidth;
                 _lastHeight = currentHeight;
 
                 try
                 {
-                    if (_CurProject != null)
-                    {
-                        _CurProject.Resize(this.dockPanel_main_data.Height);
-                    }
-                    ribbonControl1.Width = this.ClientSize.Width;
+                    ribbonControl1.Width =
+                        this.ClientSize.Width;
+
                     dockManager_main.ForceInitialize();
-                    QueueDefaultLayoutResize();
                 }
                 catch (Exception)
                 {
-                    // 处理异常
                 }
             }
         }
@@ -1674,7 +1531,7 @@ namespace XRDataProcess
             DialogResult result = MessageBox.Show("有html格式与.docx格式文档供查询，请问是否查询.docx格式文档？", "选择窗口", MessageBoxButtons.YesNoCancel);
             if (result == DialogResult.No)
             {
-                helpfile = System.Windows.Forms.Application.StartupPath + @"\数据处理软件操作手册 V1.0.html";
+                helpfile = System.Windows.Forms.Application.StartupPath + @"\数据处理软件操作手册.html";
                 Help.ShowHelp(this, helpfile);
             }
             if (result == DialogResult.Yes)
@@ -1791,7 +1648,7 @@ namespace XRDataProcess
                         treeView_main.Nodes.Clear();
                         _Projects.Clear();
                         _CurProject = null;
-                        dockPanel_main_data.Controls.Clear();
+                        ClearMainDataHost();
                         _ExcelPathList.Clear();
 
                         //文件夹里面的文件夹里面的报表文件
@@ -1850,7 +1707,7 @@ namespace XRDataProcess
                         treeView_main.Nodes.Clear();
                         _Projects.Clear();
                         _CurProject = null;
-                        dockPanel_main_data.Controls.Clear();
+                        ClearMainDataHost();
                         _ExcelPathList.Clear();
 
                         DirectoryInfo dir = new DirectoryInfo(fd.SelectedPath);
@@ -1897,7 +1754,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelPathList.Clear();
 
                     // 文件夹里面的报表文件
@@ -1951,7 +1808,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelPathList.Clear();
 
                     // 文件夹里面的报表文件
@@ -2012,7 +1869,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelPathList.Clear();
 
                     // 文件夹里面的报表文件
@@ -2085,7 +1942,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelBHTJList.Clear();
                     _ExcelJSMXList.Clear();
                     _ExcelIRIList.Clear();
@@ -2190,7 +2047,7 @@ namespace XRDataProcess
                 treeView_main.Nodes.Clear();
                 _Projects.Clear();
                 _CurProject = null;
-                dockPanel_main_data.Controls.Clear();
+                ClearMainDataHost();
                 int unitlen = 统计单元长度._IndexUnitLen;
                 // 文件夹里面的报表文件
                 DirectoryInfo dir = new DirectoryInfo(fd.SelectedPath);
@@ -2395,7 +2252,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelPathList.Clear();
 
                     // 文件夹里面的报表文件
@@ -2452,7 +2309,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelPathList.Clear();
 
                     // 文件夹里面的报表文件
@@ -2516,7 +2373,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelBHTJList.Clear();
                     _ExcelJSMXList.Clear();
                     _ExcelIRIList.Clear();
@@ -2596,7 +2453,7 @@ namespace XRDataProcess
                 treeView_main.Nodes.Clear();
                 _Projects.Clear();
                 _CurProject = null;
-                dockPanel_main_data.Controls.Clear();
+                ClearMainDataHost();
                 _ExcelBHTJList.Clear();
                 _ExcelJSMXList.Clear();
                 _ExcelIRIList.Clear();
@@ -2620,7 +2477,7 @@ namespace XRDataProcess
                         treeView_main.Nodes.Clear();
                         _Projects.Clear();
                         _CurProject = null;
-                        dockPanel_main_data.Controls.Clear();
+                        ClearMainDataHost();
                         _ExcelPathList.Clear();
                         int unitlen = 统计单元长度._DisUnitLen;
                         // 文件夹里面的报表文件
@@ -2717,7 +2574,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelPathList.Clear();
 
                     // 文件夹里面的报表文件
@@ -2770,7 +2627,7 @@ namespace XRDataProcess
                     treeView_main.Nodes.Clear();
                     _Projects.Clear();
                     _CurProject = null;
-                    dockPanel_main_data.Controls.Clear();
+                    ClearMainDataHost();
                     _ExcelPathList.Clear();
                     _ExcelBHTJList.Clear();
                     _ExcelJSMXList.Clear();
@@ -3173,47 +3030,45 @@ namespace XRDataProcess
             return res;
         }
         #endregion
-        private void barButtonItem3_ItemClick_0(object sender, ItemClickEventArgs e)
-        { 
-            
 
-            string defaultPath = GetDefaultLayoutPath();
-            if (File.Exists(defaultPath))
-            {
-                try { dockManager_main.RestoreLayoutFromXml(defaultPath); }
-                catch { /* 损坏的布局直接忽略 */ }
-            }
 
-            foreach (SingleProject tpro in _Projects)
-            {
-                tpro.RestoreDefaultLayout();
-            }
-            // 关键：加载布局后，强制刷新！
-            this.AutoScaleMode = AutoScaleMode.None;
-            ribbonControl1.Width = this.ClientSize.Width;
-            dockManager_main.ForceInitialize(); // 强制重绘 
-
-        }
-
-        private void barButtonItem3_ItemClick(object sender, ItemClickEventArgs e)
+        private void barButtonItem3_ItemClick(
+     object sender,
+     ItemClickEventArgs e)
         {
+           
             bool restored = false;
-            string defaultPath = GetDefaultLayoutPath();
-            if (File.Exists(defaultPath))
-            {
-                restored = TryRestoreLayout(defaultPath, "默认主界面布局");
-                // 恢复默认布局只读软件目录文件；关闭时不得覆盖用户保存的自定义布局。
-                _isMainLayoutSafeToSave = false;
-                _isUsingDefaultMainLayout = restored;
-                QueueDefaultLayoutResize();
-            }
-            foreach (SingleProject tpro in _Projects)
-                tpro.RestoreDefaultLayout();
 
-            dockManager_main.ForceInitialize();
-            MessageBox.Show(restored
-                ? "已从软件目录恢复默认布局。本次关闭不会改写用户目录中的自定义布局。"
-                : "恢复默认布局失败，请确认软件目录中的默认布局文件完整。", "布局恢复");
+            foreach (SingleProject project in _Projects)
+            {
+                if (project == null ||
+                    project.IsDisposed)
+                {
+                    continue;
+                }
+
+                if (project.RestoreDefaultLayout())
+                {
+                    restored = true;
+                }
+            }
+
+            if (restored && _CurProject != null)
+            {
+                // 所有SingleProject共用一份用户布局文件，
+                // 所以只保存一次即可
+                _CurProject.SaveUserLayout();
+            }
+            if (!restored)
+            {
+                MessageBox.Show(
+                restored
+                    ? "已恢复默认布局。"
+                    : "默认布局文件不存在或恢复失败。",
+                "布局恢复");
+            }
+
+            
         }
 
 
@@ -7943,7 +7798,7 @@ namespace XRDataProcess
             {
                 return;
             }
-            if (_Setting.gjStandardNew == hnEnumTools.CityModelItem.等级公路5210与农村路5211标准模板导出_2025年)
+            if (_Setting.gjStandardNew == hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程)
             {
                 //通用性模板导出_2024 自2024年12月后的新增国检制作均通过 通用性模板进行定义输出
                 string cityCode = string.Empty;
@@ -8756,7 +8611,7 @@ namespace XRDataProcess
             
             switch (standard)
             {
-                case hnEnumTools.CityModelItem.等级公路5210与农村路5211标准模板导出_2025年:
+                case hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程:
                     pro.Convent_Village2024_AnHui( ConverDic["RIFile"].FullName, ConverDic["LBIFile"].FullName, ConverDic["DR"].FullName, ConverDic["IRI"].FullName, ProName, standard, suff);
                     break;
                 case hnEnumTools.CityModelItem.交通部2024规范:
@@ -8795,7 +8650,7 @@ namespace XRDataProcess
             
             switch (standard)
             {
-                case hnEnumTools.CityModelItem.等级公路5210与农村路5211标准模板导出_2025年:
+                case hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程:
                     pro.Convent_Standard(ConverDic["RIFile"].FullName, ConverDic["LBIFile"].FullName, ConverDic["DR"].FullName, ConverDic["IRI"].FullName, ConverDic["RD"].FullName, ConverDic["PB"].FullName,
                     ConverDic["MPD"].FullName, ConverDic["TTFile"].FullName, ConverDic["RDFile"].FullName, ProName);
                     break;
@@ -9127,7 +8982,7 @@ namespace XRDataProcess
             Directory.CreateDirectory(outPath);
             List<string> sonPaths = new List<string>();
 
-            if (standard == hnEnumTools.CityModelItem.等级公路5210与农村路5211标准模板导出_2025年)
+            if (standard == hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程)
             {
                 sonPaths.Add(string.Join("\\", outPath, "DR"));
                 sonPaths.Add(string.Join("\\", outPath, "Images", timeYeals + timeHours));
@@ -9188,7 +9043,7 @@ namespace XRDataProcess
                 treeView_main.Nodes.Clear();
                 _Projects.Clear();
                 _CurProject = null;
-                dockPanel_main_data.Controls.Clear();
+                ClearMainDataHost();
                 _ExcelPathList.Clear();
 
                 // 文件夹里面的报表文件

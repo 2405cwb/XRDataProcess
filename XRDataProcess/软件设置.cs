@@ -431,6 +431,7 @@ namespace XRDataProcess
                         RadioButton tctl = (RadioButton)ctl;
                         tctl.Visible = true;
                         tctl.Text = "报表定制模板";
+                        tctl.Checked = (_Setting.ExcelType == 14);
                     }
                     else  if (ttagval != 0 && ttagval != 4 && ttagval != 6 && ttagval != 7 && ttagval!=13&&ttagval!=12)
                     {

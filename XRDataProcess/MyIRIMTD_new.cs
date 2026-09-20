@@ -169,11 +169,11 @@ namespace XRDataProcess
             const int dislen = 10;
             string fname = string.Format("{0}\\IRIMTD\\DAQ{1}\\IRI_{2}m.txt", prj, side, dislen);
             FileInfo tfile = new FileInfo(fname);
-            if (File.Exists(fname) && tfile.Length > 0)
-            {
-                bar.SetIRIVal(1.0);
-                return;
-            }
+            //if (File.Exists(fname) && tfile.Length > 0)
+            //{
+            //    bar.SetIRIVal(1.0);
+            //    return;
+            //}
 
             List<string> daqfile = new List<string>();
             GetAllFiles(prj, side, "DAQ", "*.daq", ref daqfile);
@@ -204,9 +204,9 @@ namespace XRDataProcess
 
             if (_Setting.Acc_IRI == 0)
             {
-                 GenerateIRI_NEW(resamplefname, dislen, "resample.txt", datasrc, side, _ProjectInfo); 
+                GenerateIRI_NEW(resamplefname, dislen, "resample.txt", datasrc, side, _ProjectInfo); 
 
-               // WorkBankIRIAlgo_withSpeed(resamplefname, "resample.txt", dislen * 4,side); 
+               // WorkBankIRIAlgo_withSpeed(resamplefname, "resample.txt", dislen, side);
                 //GenerateIRI(resamplefname, 0.1f, "resample.txt", datasrc, side);
             }
             else if (_Setting.Acc_IRI == 1)
@@ -1509,8 +1509,8 @@ namespace XRDataProcess
             StreamWriter swspeed = new StreamWriter(fwspeed);
 
             int plusenum = Convert.ToInt32(vallen / DeltLen); // 每段点数（e.g., 10m / 0.1m = 100）
-            // 坡度统一采用相邻采样点差分，因此 0.1m 和 0.25m 都从 i=1 开始。
-            int start_i = 1;
+                                                              // 坡度统一采用相邻采样点差分，因此 0.1m 和 0.25m 都从 i=1 开始。
+            int start_i = (DeltLen == 0.1) ? 3 : 1;
             double stime = ParseTime(iritime[0], side);
             int iricnt = 0;
 
@@ -1624,42 +1624,50 @@ namespace XRDataProcess
             double irisum = 0;
             count = 0;
             
-            double[] ZSU = new double[4];
+            double[] ZSU = new double[4]; 
 
             for (int i = start_i; i < len; ++i)
             {
-                // 计算YSU（输入坡度）
-                double YSU = ComputeYSU(iridata, i, DeltLen);
-
-                // 更新状态
-                UpdateState(ZSU, oldZSU, YSU, DeltLen);
-
-                // 累加IRI
-                irisum += Math.Abs(ZSU[0] - ZSU[2]);
-                count++;
-
-                // 更新oldZSU
-                Array.Copy(ZSU, oldZSU, 4);
-
-                // 本采样点的状态已累计完成后，再输出完整的 IRI 段。
-                // 这样每个完整段恰好包含 plusenum 个状态步，边界点归入前一段。
-                if (count == plusenum)
+                // 旧方法：到达边界时，先输出前面已经累计的状态步。
+                if (i % plusenum == 0)
                 {
                     double etime = ParseTime(iritime[i], side);
-                    double speedval = (etime - stime) > 0 ? (vallen / (etime - stime) * 3.6) : 0;
-                    double irival = irisum / count;
+                    double speedval = (etime - stime) > 0
+                        ? (vallen / (etime - stime) * 3.6)
+                        : 0;
 
-                    // 应用IRI修正（加速度或速度因子）
-                    irival = ApplyCorrection(irival, datasrc, speedval, isParmFile, speedparms, kparms, bparms, parmnum);
+                    double irival = count > 0 ? irisum / count : 0;
 
-                    // 写入输出
-                    sw.WriteLine(string.Format("{0} {1}", ++iricnt, irival), Encoding.UTF8);
+                    irival = ApplyCorrection(
+                        irival,
+                        datasrc,
+                        speedval,
+                        isParmFile,
+                        speedparms,
+                        kparms,
+                        bparms,
+                        parmnum);
+
+                    sw.WriteLine(
+                        string.Format("{0} {1}", ++iricnt, irival),
+                        Encoding.UTF8);
 
                     irisum = 0;
                     count = 0;
                     stime = etime;
                 }
+
+                // 再计算当前状态步；该步进入下一段。
+                double YSU = ComputeYSU(iridata, i, DeltLen);
+                UpdateState(ZSU, oldZSU, YSU, DeltLen);
+
+                irisum += Math.Abs(ZSU[0] - ZSU[2]);
+                count++;
+
+                Array.Copy(ZSU, oldZSU, 4);
             }
+
+
 
             // 步骤7: 处理最后一个不完整段
             if (count > 0)
@@ -1868,7 +1876,17 @@ namespace XRDataProcess
             // 原 0.1m 算法（保留用于复核）：
             // return (iridata[i] - iridata[i - 3]) / 0.3;
             // 该式是 0.3m 跨距坡度，不能与 0.1m 的 SZU100/PZU100 状态矩阵配套使用。
-            return (iridata[i] - iridata[i - 1]) / DeltLen;
+
+            if (DeltLen==0.1)
+            {
+                return (iridata[i] - iridata[i - 3]) / 0.3;
+            }
+            else
+            {
+                return (iridata[i] - iridata[i - 1]) / DeltLen;
+
+            }
+
         }
 
         /// <summary>
@@ -1894,19 +1912,27 @@ namespace XRDataProcess
         /// </summary>
         private static double ApplyCorrection(double irival, bool datasrc, double speedval, bool isParmFile, double[] speedparms, double[] kparms, double[] bparms, int parmnum)
         {
-            if (kparms==null)
+            // datasrc == true：不做修正
+            if (datasrc)
             {
                 return irival;
             }
+
+            // 没有参数文件：不做修正
+            if (!isParmFile ||
+                kparms == null ||
+                bparms == null ||
+                speedparms == null ||
+                parmnum <= 0)
+            {
+                return irival;
+            }
+
+            // 默认使用最后一档 K、B
             double kparm = kparms[parmnum - 1];
-            //kparms[1] = 1.5725;
-            //kparms[2] = 1.4214;
-            //kparms[3] = 1.359;
             double bparm = bparms[parmnum - 1];
 
-           //bparms[1] = 0.3974;
-           //bparms[2] = -0.4278;
-           //bparms[3] = 0.5133;
+            // 根据速度选择对应档位
             for (int pi = 0; pi < parmnum; ++pi)
             {
                 if (speedval <= speedparms[pi])
@@ -1916,15 +1942,12 @@ namespace XRDataProcess
                     break;
                 }
             }
-            double arvKparm = kparms.Average();
-            double  tempiri = irival * arvKparm;
 
-
+            // 修正
             irival = irival * kparm + bparm;
-             
-            return tempiri;
-        }
 
+            return irival;
+        }
 
 
 
@@ -2050,7 +2073,7 @@ namespace XRDataProcess
             }
             string savefname = fpath.Replace(fname, string.Format("Speed_{0}m.txt", vallen));
             FileStream fwspeed = new FileStream(savefname, FileMode.Create);
-            StreamWriter swspeed = new StreamWriter(fwspeed);
+            StreamWriter swspeed = new StreamWriter(fwspeed); 
             for (int i = 1; i < len; ++i)
             {
                 if (m_speedtype[side])

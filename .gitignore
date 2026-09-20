@@ -398,3 +398,51 @@ ipch/
 *.zip
 *.7z
 *.rar
+
+# Codex 临时文件
+.codex-remote-attachments/
+_codex_build_verify/
+
+# 临时目录
+tmp/
+
+# Visual Studio / 编译产物
+*.exe
+*.pdb
+*.idb
+*.tlog
+*.lastbuildstate
+*.FileListAbsolute.txt
+
+# 临时/备份文件
+*.bak
+*.recovery.err
+
+# VS 用户环境
+.vs/
+*.suo
+*.user
+
+XRDataProcess/MainForm_布局修改前备份.cs.bak
+XRDataProcess/MyRut_new -20260819.cs
+XRDataProcess/WinRoadImg - 副本.cs
+XRDataProcess/WinRoadNew - 副本.cs
+
+# Visual Studio 缓存
+.vs/
+ipch/
+*.ipch
+*.VC.db
+
+# 安装包缓存
+打包/install-cache/
+
+# 临时打包文件
+DataConvertGJ/HNRoadFormatConverter.zip
+
+# 编译/发布输出
+Output/
+Output江西2024病害顺序定制/
+
+# NuGet 本地包缓存
+packages/

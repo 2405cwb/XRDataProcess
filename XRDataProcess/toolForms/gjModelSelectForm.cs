@@ -41,8 +41,7 @@ namespace XRDataProcess.toolForms
         private void gjModelSelectForm_Load(object sender, EventArgs e)
         {
             this.comboBoxEdit1.Properties.Items.Clear();
-            this.comboBoxEdit1.Properties.Items.Add("等级公路5210与农村路5211标准模板导出_2025年");
-            
+            this.comboBoxEdit1.Properties.Items.Add("公路路面技术状况自动化检测规程"); 
             //this.comboBoxEdit1.Properties.Items.Add("交通部2024规范");
             this.comboBoxEdit1.Properties.Items.Add("河南省单位一农村路定制");
             this.comboBoxEdit1.Properties.Items.Add("农养国省道路况检测数据提交格式_2026年"); //2026年国省道路况检测数据提交格式

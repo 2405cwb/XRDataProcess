@@ -42,7 +42,7 @@
     <DefineConstants>DEBUG;TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
-    <IntermediateOutputPath>C:\Users\Lenovo\AppData\Local\Temp\vsEC94.tmp\Debug\</IntermediateOutputPath>
+    <IntermediateOutputPath>C:\Users\cwb\AppData\Local\Temp\vs7FFC.tmp\Debug\</IntermediateOutputPath>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
@@ -52,7 +52,7 @@
     <DefineConstants>TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>5</WarningLevel>
-    <IntermediateOutputPath>C:\Users\Lenovo\AppData\Local\Temp\vsEC94.tmp\Release\</IntermediateOutputPath>
+    <IntermediateOutputPath>C:\Users\cwb\AppData\Local\Temp\vs7FFC.tmp\Release\</IntermediateOutputPath>
   </PropertyGroup>
   <PropertyGroup>
     <ApplicationIcon>uninstall.ico</ApplicationIcon>
@@ -65,6 +65,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <ErrorReport>prompt</ErrorReport>
     <Prefer32Bit>true</Prefer32Bit>
+    <IntermediateOutputPath>C:\Users\cwb\AppData\Local\Temp\vs7FFC.tmp\x64\Debug\</IntermediateOutputPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'">
     <OutputPath>..\..\Output\</OutputPath>
@@ -74,6 +75,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <ErrorReport>prompt</ErrorReport>
     <Prefer32Bit>true</Prefer32Bit>
+    <IntermediateOutputPath>C:\Users\cwb\AppData\Local\Temp\vs7FFC.tmp\x64\Release\</IntermediateOutputPath>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="BouncyCastle.Cryptography, Version=2.0.0.0, Culture=neutral, PublicKeyToken=072edcf4a5328938, processorArchitecture=MSIL">
@@ -303,6 +305,15 @@
       <DependentUpon>LpFileCalculateIri.cs</DependentUpon>
     </Compile>
     <Compile Include="MyConfig\Config.cs" />
+    <Compile Include="Form1.RoadImageProcessing.cs">
+      <DependentUpon>Form1.cs</DependentUpon>
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Services\ImageProcessing\RoadImageResizeService.cs" />
+    <Compile Include="Services\ImageProcessing\RoadImageTestDataService.cs" />
+    <Compile Include="RoadImagePerformanceTestForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Form1.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -329,12 +340,6 @@
     <Compile Include="MyEntitys\RoadDiseaseTypes.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="SelectSourceForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="SelectSourceForm.Designer.cs">
-      <DependentUpon>SelectSourceForm.cs</DependentUpon>
-    </Compile>
     <Compile Include="toolForms\ConventGetRoadNumberForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -374,9 +379,6 @@
       <DependentUpon>Resources.resx</DependentUpon>
       <DesignTime>True</DesignTime>
     </Compile>
-    <EmbeddedResource Include="SelectSourceForm.resx">
-      <DependentUpon>SelectSourceForm.cs</DependentUpon>
-    </EmbeddedResource>
     <EmbeddedResource Include="toolForms\ConventGetRoadNumberForm.resx">
       <DependentUpon>ConventGetRoadNumberForm.cs</DependentUpon>
     </EmbeddedResource>
@@ -522,6 +524,9 @@
     <None Include="规范2026\2026年农养国省道路况检测数据提交格式要求.docx">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="规范2026\JTGT 5212-2026《公路路面技术状况自动化检测规程》.pdf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="软件说明\12 产品内业软件使用手册V1.1-2024.docx">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -602,6 +607,11 @@
       <Project>{86f3759d-53da-43c4-b903-0e395e38c6ad}</Project>
       <Name>Framework</Name>
     </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="TestAssets\典型道路测试图.jpg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it.
