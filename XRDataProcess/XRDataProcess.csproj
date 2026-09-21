@@ -20,6 +20,7 @@
     <NuGetPackageImportStamp>
     </NuGetPackageImportStamp>
     <LangVersion>12.0</LangVersion>
+	<AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions> 
     <Install>true</Install>
     <InstallFrom>Disk</InstallFrom>
     <UpdateEnabled>true</UpdateEnabled>
@@ -393,6 +394,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AutoUpdateHelper.cs" />
     <Compile Include="ChoseExcel.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -1080,7 +1082,9 @@
   <PropertyGroup>
     <PostBuildEvent>if "$(ConfigurationName)" == "Release" (
     if exist "$(TargetDir)*.pdb" del /f /q "$(TargetDir)*.pdb"
-)</PostBuildEvent>
+)
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$v=(Get-Item '$(TargetPath)').VersionInfo.FileVersion; Set-Content -Path '$(TargetDir)version.txt' -Value $v -Encoding ASCII"</PostBuildEvent>
   </PropertyGroup>
   <Import Project="..\packages\Microsoft.Web.WebView2.1.0.3595.46\build\Microsoft.Web.WebView2.targets" Condition="Exists('..\packages\Microsoft.Web.WebView2.1.0.3595.46\build\Microsoft.Web.WebView2.targets')" />
   <Import Project="..\packages\System.ValueTuple.4.6.1\build\net471\System.ValueTuple.targets" Condition="Exists('..\packages\System.ValueTuple.4.6.1\build\net471\System.ValueTuple.targets')" />

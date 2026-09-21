@@ -10282,6 +10282,33 @@ namespace XRDataProcess
                 throw;
             }
         }
+        private string GetCurrentVersion()
+        {
+            string versionFile =
+                Path.Combine(
+                    System.Windows.Forms.Application.StartupPath,
+                    "version.txt");
+
+            if (!File.Exists(versionFile))
+            {
+                return "0.0.0";
+            }
+
+            return File.ReadAllText(versionFile).Trim();
+        }
+        private async void MainForm_Shown(
+     object sender,
+     EventArgs e)
+        {
+            await AutoUpdateHelper.CheckOnStartupAsync(
+                this,
+                GetCurrentVersion(),
+                Path.Combine(
+                     System.Windows.Forms.Application.StartupPath,
+                    "updater",
+                    "SoftwareServicePlatform.Updater.exe"),
+                System.Windows.Forms.Application.StartupPath);
+        }
     }
 
 }
