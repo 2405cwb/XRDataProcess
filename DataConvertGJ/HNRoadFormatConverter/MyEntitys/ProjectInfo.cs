@@ -2,6 +2,7 @@
 using Farmework.Other; 
 using HNRoadFormatConverter.Commons;
 using HNRoadFormatConverter.Entitys;
+using HNRoadFormatConverter.Services.ImageProcessing;
 using HNRoadFormatConverter.Entitys.Excel; 
 using System; 
 using System.Collections.Generic; 
@@ -47,6 +48,34 @@ namespace HNRoadFormatConverter.MyEntitys
         public string _District;//县
 
         private string prj;
+
+        private RoadImageCropOptions m_roadCrop;
+        private RoadImageMirrorOptions m_roadMirror;
+        private bool m_roadCropLoaded;
+
+        /// <summary>导出前重新读取配置并验证本工程的路面图，不创建或修改原工程配置。</summary>
+        public void PrepareRoadImageExport(CityModelItem standard)
+        {
+            m_roadCrop = RoadImageCropOptions.LoadForProject(prj);
+            m_roadMirror = RoadImageMirrorOptions.LoadForProject(prj);
+            m_roadCropLoaded = true;
+            if (m_roadCrop == null && m_roadMirror == null) return;
+            string indexPath = Path.Combine(prj, "RoadImg", "Camera0", "Road2Mile.txt");
+            if (!File.Exists(indexPath)) throw new FileNotFoundException("路面图像索引不存在：" + indexPath, indexPath);
+            RoadImageExportService.ValidatePictures(GetPicAndMiles(true, standard));
+        }
+
+        private RoadImageCropOptions GetRoadImageCrop()
+        {
+            if (!m_roadCropLoaded)
+            {
+                m_roadCrop = RoadImageCropOptions.LoadForProject(prj);
+                m_roadMirror = RoadImageMirrorOptions.LoadForProject(prj);
+                m_roadCropLoaded = true;
+            }
+            return m_roadCrop;
+        }
+
 
         public string _RoadCode;//路线代码
 
@@ -721,6 +750,7 @@ namespace HNRoadFormatConverter.MyEntitys
         public List<PicAndMile> GetPicAndMiles(bool road, CityModelItem stanard)
         {
             List<PicAndMile> picAndMiles = new List<PicAndMile>();
+            RoadImageCropOptions roadCrop = road ? GetRoadImageCrop() : null;
             bool isNational2026 = stanard == CityModelItem.农养国省道路况检测数据提交格式_2026年;
 
             int GetImageIndexMile(int imageIndex, int imageInterval, out bool shouldStop)
@@ -853,6 +883,8 @@ namespace HNRoadFormatConverter.MyEntitys
                         : ConvertAbsoluteMileToRelativeAfterCalibration(afterCalibrationMile, _RoadImgDis);
                     _picAndMile.Mile = imageMile;
                     _picAndMile.PicPath = picBasePath + sp[1];
+                    _picAndMile.RoadCrop = roadCrop;
+                    _picAndMile.RoadMirror = m_roadMirror;
                     _picAndMile.sourceTxt = str;
 
                     _picAndMile.ResultPicName = GetResultPicName(_picAndMile);
@@ -909,6 +941,7 @@ namespace HNRoadFormatConverter.MyEntitys
         public List<PicAndMile> GetPicAndMilesHuNan(bool road)
         {
             List<PicAndMile> picAndMiles = new List<PicAndMile>();
+            RoadImageCropOptions roadCrop = road ? GetRoadImageCrop() : null;
             int GetImageIndexMile(int imageIndex, int imageInterval, out bool shouldStop)
             {
                 // 湖南模板同样按工程实际起点、终点和采集间隔生成图片索引桩号。
@@ -957,6 +990,8 @@ namespace HNRoadFormatConverter.MyEntitys
                     bool shouldStop;
                     _picAndMile.Mile = GetImageIndexMile(i, _RoadImgDis, out shouldStop);
                     _picAndMile.PicPath = pciBasePath + sp[1];
+                    _picAndMile.RoadCrop = roadCrop;
+                    _picAndMile.RoadMirror = m_roadMirror;
                     _picAndMile.sourceTxt = str;
 
 

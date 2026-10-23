@@ -25,6 +25,7 @@ namespace XRDataProcess
     {
         XRSetting _Setting = XRSetting.GetInstance();
         RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        private readonly RuralDiseaseAreaPreview _ruralAreaPreview = new RuralDiseaseAreaPreview();
 
         override public event EventHandler EventUpdateDis;
         override public event EventHandler EventChangeType;
@@ -766,6 +767,7 @@ namespace XRDataProcess
 
         private void pictureBox_road_Paint(object sender, PaintEventArgs e)
         {
+            if (_ProjectInfo != null) _ruralAreaPreview.Update(_ProjPath, _ImgPath, _curidx, _ProjectInfo._Direction, DisInfoList);
             Graphics g = e.Graphics;
             Pen m_pen1 = new Pen(Color.Red, 1);
             Pen m_pen2 = new Pen(Color.Blue, 3);
@@ -819,10 +821,10 @@ namespace XRDataProcess
                     Brush color = null;
                     if (tdis.selectfg) color = Brushes.Yellow;
                     else color = Brushes.GreenYellow;
+                    if (tdis.AreaAssessment != null && !tdis.AreaAssessment.Included) color = Brushes.OrangeRed;
 
-                    g.DrawString(GlobalExcel._RoadTypeStr[_RoadType] + "." + tdis.GetRectInfoStr(),
-                        new Font("宋体", 10, FontStyle.Regular),
-                        color, x, y);
+                    RuralDiseaseAreaRule.DrawLabel(g, GlobalExcel._RoadTypeStr[_RoadType] + "." + tdis.GetRectInfoStr(),
+                        new Point(x, y), pictureBox_road.ClientSize, color);
                 }
             }
             EventUpdateDis(DisInfoList, null);

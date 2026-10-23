@@ -20,7 +20,7 @@
     <NuGetPackageImportStamp>
     </NuGetPackageImportStamp>
     <LangVersion>12.0</LangVersion>
-	<AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions> 
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>
     <Install>true</Install>
     <InstallFrom>Disk</InstallFrom>
     <UpdateEnabled>true</UpdateEnabled>
@@ -394,7 +394,10 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="AutoUpdateHelper.cs" />
+    <Compile Include="activation\ActivationCodeDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="activation\AutoUpdateHelper.cs" />
     <Compile Include="ChoseExcel.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -410,6 +413,7 @@
     <Compile Include="CoordinateConverter.cs" />
     <Compile Include="DiseaseFormXml.cs" />
     <Compile Include="GJTitles.cs" />
+    <Compile Include="GJNumberFormat.cs" />
     <Compile Include="HefeiPropertyDataMange.cs" />
     <Compile Include="HighAccuracyDisease.cs" />
     <Compile Include="HighAccuracyPositioning.cs" />
@@ -533,6 +537,9 @@
     <Compile Include="导出景观报表区间.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="导出景观报表区间.Assets.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="导出景观报表区间.designer.cs">
       <DependentUpon>导出景观报表区间.cs</DependentUpon>
     </Compile>
@@ -542,6 +549,7 @@
     <Compile Include="GetDiseaseFiles.Designer.cs">
       <DependentUpon>GetDiseaseFiles.cs</DependentUpon>
     </Compile>
+    <Compile Include="GpsMatchingBatchDialog.cs" />
     <Compile Include="GlobalExcel.cs" />
     <Compile Include="GlobalWord.cs" />
     <Compile Include="Ladybug.cs" />
@@ -556,6 +564,13 @@
     <Compile Include="MyExcelDegreesSmall2018.cs" />
     <Compile Include="MyImgMile.cs" />
     <Compile Include="Disease.cs" />
+    <Compile Include="AssetLedgerService.cs" />
+    <Compile Include="AssetLedgerExcel.cs" />
+    <Compile Include="AssetLedgerDialog.cs" />
+    <Compile Include="导出路面报表区间.Assets.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="RuralDiseaseAreaRule.cs" />
     <Compile Include="MyPanoStitch.cs" />
     <Compile Include="MyRut_new.cs" />
     <Compile Include="PartRectInfo.cs" />
@@ -674,6 +689,8 @@
     <Compile Include="SelectShow2001.Designer.cs">
       <DependentUpon>SelectShow2001.cs</DependentUpon>
     </Compile>
+    <Compile Include="SingleProject.GjExport.cs" />
+    <Compile Include="SlimProjectExportPaths.cs" />
     <Compile Include="SingleProject.cs">
       <SubType>Form</SubType>
     </Compile>

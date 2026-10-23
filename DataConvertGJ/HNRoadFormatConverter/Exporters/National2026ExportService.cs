@@ -1,6 +1,7 @@
 using Farmework.Other.enumTools;
 using HNRoadFormatConverter.Entitys;
 using HNRoadFormatConverter.MyEntitys;
+using HNRoadFormatConverter.Services.ImageProcessing;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -310,6 +311,7 @@ namespace HNRoadFormatConverter.Exporters
             string pictureSuffix = DefaultPictureSuffix)
         {
             bool isFrontImage = task.ImageKind == National2026ImageKind.FrontImage;
+            if (!isFrontImage) RoadImageExportService.ValidatePictures(task.Pictures);
             int existingRoadImageCount = 0;
 
             if (!isFrontImage && Directory.Exists(task.TargetDirectory.FullName))
@@ -333,7 +335,7 @@ namespace HNRoadFormatConverter.Exporters
                 Directory.CreateDirectory(targetDirectory);
 
                 string targetPath = Path.Combine(targetDirectory, picture.ResultPicName + pictureSuffix);
-                if (!File.Exists(picture.PicPath))
+                if (!File.Exists(picture.PicPath) && (isFrontImage || (picture.RoadCrop == null && picture.RoadMirror == null)))
                 {
                     continue;
                 }
@@ -344,7 +346,7 @@ namespace HNRoadFormatConverter.Exporters
                 }
                 else
                 {
-                    File.Copy(picture.PicPath, targetPath, true);
+                    RoadImageExportService.ExportPicture(picture, targetPath);
                 }
 
                 progress?.Report(1);

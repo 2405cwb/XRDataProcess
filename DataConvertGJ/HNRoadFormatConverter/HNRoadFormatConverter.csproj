@@ -309,6 +309,9 @@
       <DependentUpon>Form1.cs</DependentUpon>
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="Services\ImageProcessing\RoadImageCropOptions.cs" />
+    <Compile Include="Services\ImageProcessing\RoadImageMirrorOptions.cs" />
+    <Compile Include="Services\ImageProcessing\RoadImageExportService.cs" />
     <Compile Include="Services\ImageProcessing\RoadImageResizeService.cs" />
     <Compile Include="Services\ImageProcessing\RoadImageTestDataService.cs" />
     <Compile Include="RoadImagePerformanceTestForm.cs">

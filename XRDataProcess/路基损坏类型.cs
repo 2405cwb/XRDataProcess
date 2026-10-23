@@ -27,10 +27,29 @@ namespace XRDataProcess
 
             mask_mile.Text = mile.ToString("K0000+000");
             AddDiseaseControls(tableLayoutPanel1);
+            mask_mile.TextChanged += mask_mile_TextChanged;
 
             _DisRecord = new List<StreetDisRecord>();
             _side = side;
             _rect = rect;
+        }
+
+        private void mask_mile_TextChanged(object sender, EventArgs e)
+        {
+            // 顶部桩号填写完整后同步到各行；各行仍可单独调整。
+            if (!mask_mile.MaskCompleted)
+            {
+                return;
+            }
+
+            for (int row = 1; row < tableLayoutPanel1.RowCount; ++row)
+            {
+                MaskedTextBox diseaseMile = tableLayoutPanel1.GetControlFromPosition(4, row) as MaskedTextBox;
+                if (diseaseMile != null)
+                {
+                    diseaseMile.Text = mask_mile.Text;
+                }
+            }
         }
 
         private void AddDiseaseControls(TableLayoutPanel panel)

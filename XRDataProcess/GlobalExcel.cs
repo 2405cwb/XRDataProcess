@@ -49,6 +49,14 @@ namespace XRDataProcess
         public static void GetAllMilePart(string projectpath, ProjectInfo prjinfo, int xlslen, int direction, string[] RoadGradeStr,
             ref List<MilePart> roadpart, Dictionary<string, int> _RoadTypeDict, Dictionary<string, int> _RoadGradeDict)
         {
+            // 资产区间是出表边界，不再叠加工程打标、报表间距或定制模板的二次合并。
+            if (AssetLedgerService.UsesAssetSegments)
+            {
+                PropertyDataManger.GetInstance(prjinfo);
+                PropertyDataManger.updateInfo(ref roadpart, _RoadTypeDict, _RoadGradeDict);
+                AssetLedgerService.WriteSegmentDescriptions(projectpath, roadpart);
+                return;
+            }
             if (_Setting.needSub)
             {
                 int oldStartMile = prjinfo._StartMile;
@@ -95,27 +103,14 @@ namespace XRDataProcess
                 subsectionMethod(projectpath, prjinfo, xlslen, direction, RoadGradeStr, ref roadpart, _RoadTypeDict, _RoadGradeDict);
             } 
             if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel &&
-                xlslen == 1000 && _Setting.is5211MergeArea500 && roadpart.Count > 2
-                && !_Setting.zcSplit)
+                xlslen == 1000 && roadpart.Count > 2
+                && !AssetLedgerService.UsesAssetSegments)
             {
                 MergeShortRuralEvaluationUnits(roadpart, 500.0, 1500.0);
                 for (int i = 0; i < roadpart.Count; i++)
                 {
                     roadpart[i].dmi = prjinfo.Mile2Dmi(roadpart[i].mile);
                 }
-            }
-            if (_Setting.hefeiOutExcel2)
-            { 
-                //合肥2要求  道路等级根据资产表读取，道路材质根据工程打标 
-                HefeiPropertyDataMange.GetInstance(prjinfo);
-                var roadMarkTemp = HefeiPropertyDataMange.AllGetRoads;
-                HefeiPropertyDataMange.updateInfo(ref roadpart, _RoadGradeDict);
-            }
-            if (_Setting.zcSplit)
-            {  
-                PropertyDataManger.GetInstance(prjinfo);
-                var roadMarkTemp = PropertyDataManger.AllGetRoads; 
-                PropertyDataManger.updateInfo(ref roadpart,_RoadTypeDict,  _RoadGradeDict); 
             }
 
 
@@ -183,29 +178,14 @@ namespace XRDataProcess
                 && string.Equals(left.roadCondition ?? string.Empty, right.roadCondition ?? string.Empty, StringComparison.Ordinal)
                 && left.isPub == right.isPub
                 && left.isZC == right.isZC
-                && HasSameRoadTypeParts(left.roadtypelist, right.roadtypelist);
+                && HasUniformRoadType(left)
+                && HasUniformRoadType(right);
         }
 
-        private static bool HasSameRoadTypeParts(List<RoadTypePart> left, List<RoadTypePart> right)
+        private static bool HasUniformRoadType(MilePart part)
         {
-            if (ReferenceEquals(left, right))
-            {
-                return true;
-            }
-            if (left == null || right == null || left.Count != right.Count)
-            {
-                return false;
-            }
-            for (int i = 0; i < left.Count; i++)
-            {
-                if (left[i].dmi != right[i].dmi
-                    || left[i].mile != right[i].mile
-                    || left[i].roadtype != right[i].roadtype)
-                {
-                    return false;
-                }
-            }
-            return true;
+            // 同材质节点的位置不同不应阻止合并；混合材质单元保留原边界。
+            return part.roadtypelist == null || part.roadtypelist.All(p => p.roadtype == part.roadtype);
         }
 
         /// <summary>
@@ -442,7 +422,8 @@ namespace XRDataProcess
                 pmile.degreestr = spart.degreestr;
                 pmile.isPub = false;
                 pmile.isZC = false;
-                // pmile.width = _RoadConfig.DetectWidth;
+                pmile.width = spart.width;
+                pmile.unit = spart.unit;
                 roadpart.Add(pmile);
             }
 
@@ -2576,83 +2557,9 @@ namespace XRDataProcess
                    GetLuKuangCha(projectpath, prjinfo, ref disease);
                 }
 
-                if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel || 
-                    _Setting.ParmStyle == StandardParmType.RuralRoadHunan)
-                {
-                    //农村路出表之前根据规范清除不符合面积规定的 露骨，松散病害
-                    //露骨  损坏面积大于或等于20平米的连续
-                    //松散    损坏面积大于或等于20平米的连续
-                    //符合条件的 病害列表
-                    List<Disease> needDeleteDisease = new List<Disease>();
-
-                    //key 桩号  value 病害集合
-                    Dictionary<List<int>, List<Disease>> groupDiseases = new Dictionary<List<int>, List<Disease>>();
-                    for (int disIndex = 0; disIndex < disease.Count; disIndex++)
-                    {
-                       
-                        //根据桩号连续性对病害进行分组
-                        var curDis = disease[disIndex];
-                        if (curDis.RoadDisType.Contains("露骨")||curDis.RoadDisType.Contains("松散"))
-                        {
-                            if (groupDiseases.Count ==0 )
-                            {
-                                List<int> miles = new List<int>() { curDis.m_mile};
-                                groupDiseases.Add(miles, new List<Disease>() { curDis });
-
-                            }
-                            else
-                            {
-                                bool findSite = false;
-                                //遍历组合 看这个放在哪一个
-                                foreach (var dis in groupDiseases)
-                                {
-                                        //判断当前病害在哪个组合里面
-                                        for (int t = 0; t < dis.Key.Count; t++)
-                                        {
-                                            if ( Math.Abs(curDis.m_mile - dis.Key[t])<=2)                                            {
-                                            dis.Key.Add(curDis.m_mile);
-                                                dis.Value.Add(curDis);
-                                                findSite = true;
-                                                break;
-                                            }  
-                                        }
-                                }
-                                if (!findSite)
-                                {
-                                    List<int> miles = new List<int>() { curDis.m_mile };
-                                    groupDiseases.Add(miles, new List<Disease>() { curDis });
-                                }
-                            }
-                           
-                        }
-                    }
-
-                    //对分组进行判断 剔除掉 面积小于20的分组
-                    foreach (var disGroup in groupDiseases)
-                    {
-
-                        double area = 0;
-                        for (int disIndex = 0; disIndex < disGroup.Value.Count; disIndex++)
-                        {
-                            area += disGroup.Value[disIndex].Area;
-                        }
-                        if (area < 20)
-                        {
-                            //小于20的要清除
-                            needDeleteDisease.AddRange(disGroup.Value);
-                        }
-                        else
-                        {
-                           
-                        }
-
-                    }
-
-                    //从总的病害列表剔除掉不符合的病害
-                    disease = disease.Except(needDeleteDisease).ToList();
-
-
-                }
+                if (AssetLedgerService.UsesAssetSegments)
+                    disease = disease.Where(d => AssetLedgerService.MatchesMaterial(mileSelct, d.m_mile, d.RoadType)).ToList();
+                disease = RuralDiseaseAreaRule.Filter(disease);
 
 
                 // 如果病害程度都按重度计算
@@ -2911,85 +2818,9 @@ namespace XRDataProcess
             }
 
 
-            if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel || _Setting.ParmStyle == StandardParmType.RuralRoadHunan)
-            {
-                //农村路出表之前根据规范清除不符合面积规定的 露骨，松散病害
-                //露骨  损坏面积大于或等于20平米的连续
-                //松散    损坏面积大于或等于20平米的连续
-                //符合条件的 病害列表
-                List<SmalRectDisease> needDeleteDisease = new List<SmalRectDisease>();
-
-                //key 桩号  value 病害集合
-                Dictionary<List<int>, List<SmalRectDisease>> groupDiseases = new Dictionary<List<int>, List<SmalRectDisease>>();
-                for (int disIndex = 0; disIndex < disease.Count; disIndex++)
-                {
-
-                    //根据桩号连续性对病害进行分组
-                    var curDis = disease[disIndex];
-                    if (curDis.RoadDisType.Contains("露骨") || curDis.RoadDisType.Contains("松散"))
-                    {
-                        if (groupDiseases.Count == 0)
-                        {
-                            List<int> miles = new List<int>() { curDis.m_mile };
-                            groupDiseases.Add(miles, new List<SmalRectDisease>() { curDis });
-
-                        }
-                        else
-                        {
-                            bool findSite = false;
-                            //遍历组合 看这个放在哪一个
-                            foreach (var dis in groupDiseases)
-                            {
-                                //判断当前病害在哪个组合里面
-                                for (int t = 0; t < dis.Key.Count; t++)
-                                {
-                                    if (Math.Abs(curDis.m_mile - dis.Key[t]) <= 2)
-                                    {
-                                        dis.Key.Add(curDis.m_mile);
-                                        dis.Value.Add(curDis);
-                                        findSite = true;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (!findSite)
-                            {
-                                List<int> miles = new List<int>() { curDis.m_mile };
-                                groupDiseases.Add(miles, new List<SmalRectDisease>() { curDis });
-                            }
-                        }
-
-                    }
-                }
-
-                //对分组进行判断 剔除掉 面积小于20的分组
-
-
-                foreach (var disGroup in groupDiseases)
-                {
-
-                    double area = 0;
-                    for (int disIndex = 0; disIndex < disGroup.Value.Count; disIndex++)
-                    {
-                        area += disGroup.Value[disIndex].Area;
-                    }
-                    if (area < 20)
-                    {
-                        //小于20的要清除
-                        needDeleteDisease.AddRange(disGroup.Value);
-                    }
-                    else
-                    {
-
-                    }
-
-                }
-
-                //从总的病害列表剔除掉不符合的病害
-                disease = disease.Except(needDeleteDisease).ToList();
-
-
-            }
+            if (AssetLedgerService.UsesAssetSegments)
+                disease = disease.Where(d => AssetLedgerService.MatchesMaterial(mileSelct, d.m_mile, d.RoadType)).ToList();
+            disease = RuralDiseaseAreaRule.Filter(disease);
 
             arrdisrepair = disrepair.ToArray();
             arrdis = disease.ToArray();//转成数组，加快访问速度
@@ -3129,6 +2960,8 @@ namespace XRDataProcess
                 GlobalExcel.GetRutDis(prjinfo, sval, smile, rutthresh, ref disease);
             }
 
+            if (AssetLedgerService.UsesAssetSegments)
+                disease = disease.Where(d => AssetLedgerService.MatchesMaterial(mileSelct, d.m_mile, d.RoadType)).ToList();
             arrdisrepair = disrepair.ToArray();
             arrdis = disease.ToArray();//转成数组，加快访问速度
             if (direction > 0)
@@ -8128,6 +7961,7 @@ namespace XRDataProcess
                 while ((strline = sr.ReadLine()) != null)
                 {
                     StreetDisRecord trecord = new StreetDisRecord(strline, (int)curmile, type);
+                    trecord.SourceImagePath = Path.GetFullPath(Path.ChangeExtension(RecInfoFilename, null));
                     if (trecord.isOK)
                     {
                         disRecord.Add(trecord);

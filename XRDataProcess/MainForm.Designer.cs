@@ -1086,7 +1086,7 @@
             // 
             // barButtonItem55
             // 
-            this.barButtonItem55.Caption = "资产数据库生成工具";
+            this.barButtonItem55.Caption = "资产表管理";
             this.barButtonItem55.Id = 196;
             this.barButtonItem55.ImageOptions.SvgImage = ((DevExpress.Utils.Svg.SvgImage)(resources.GetObject("barButtonItem55.ImageOptions.SvgImage")));
             this.barButtonItem55.Name = "barButtonItem55";

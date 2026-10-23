@@ -3816,7 +3816,8 @@ namespace XRDataProcess
             List<UserSignMsg> dataInfos = new List<UserSignMsg>();
             foreach (var item in files)
             {
-                dataInfos.AddRange(File.ReadAllLines(item.FullName).Select(line => new UserSignMsg(line)));
+                string sourceImagePath = item.FullName.Substring(0, item.FullName.Length - "_UserSign.txt".Length);
+                dataInfos.AddRange(File.ReadAllLines(item.FullName).Select(line => new UserSignMsg(line) { SourceImagePath = sourceImagePath }));
             }
             List<StreetDisRecord> allStreetDis = new List<StreetDisRecord>();
             allStreetDis.AddRange(_StreetDisRecord);
@@ -3992,7 +3993,7 @@ namespace XRDataProcess
                 //获得图片地址
                 if (item.isHasRect())
                 {
-                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item.Mile.Replace("K", "").Replace("+", "")), item.Side);
+                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item.Mile.Replace("K", "").Replace("+", "")), item.Side, item.SourceImagePath);
                     MyStreetMile2DisInfo info = new MyStreetMile2DisInfo();
                     info.Rect = item.SignRect;
                     info.Mile = int.Parse(item.Mile.Replace("K", "").Replace("+", ""));
@@ -4013,7 +4014,7 @@ namespace XRDataProcess
                 //获得图片地址
                 if (item.isHasRect())
                 {
-                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item._mile.Replace("K", "").Replace("+", "")), item.Side);
+                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item._mile.Replace("K", "").Replace("+", "")), item.Side, item.SourceImagePath);
                     MyStreetMile2DisInfo info = new MyStreetMile2DisInfo();
                     info.Rect = item.SignRect;
                     info.DisInfo = item._disname;
@@ -4126,8 +4127,18 @@ namespace XRDataProcess
             }
         }
 
-        private static string getStreetPcitureFilePath(string prjdir, int mile, int side)
+        private static string getStreetPcitureFilePath(string prjdir, int mile, int side, string sourceImagePath = null)
         {
+            // 有来源图片时直接使用原图，避免用户修改桩号后找错图片或找不到图片。
+            if (!string.IsNullOrEmpty(sourceImagePath))
+            {
+                if (!File.Exists(sourceImagePath))
+                {
+                    throw new FileNotFoundException($"病害桩号 {mile:K0+000} 的来源景观图片不存在：{sourceImagePath}", sourceImagePath);
+                }
+                return sourceImagePath;
+            }
+
             string path = prjdir + $"\\StreetImg\\Camera{side}\\Street2Mile.txt";
             List<string> pictureFileTxt = File.ReadAllLines(path).ToList();
 
@@ -4150,10 +4161,11 @@ namespace XRDataProcess
                 }
             }
 
-            string filePath = mile2Paths.Where(t => t.Mile == mile).FirstOrDefault().FilePath;
+            MyStreetMile2Path matchedPicture = mile2Paths.FirstOrDefault(t => t.Mile == mile);
+            string filePath = matchedPicture == null ? null : matchedPicture.FilePath;
             if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
             {
-                throw new Exception($"未在{path}下找到所在桩号的景观图片，导致无法输出图片,请检查!");
+                throw new Exception($"病害桩号 {mile:K0+000} 未在 {path} 中找到有效的景观图片，无法输出病害图片，请检查映射文件和原图。");
             }
             return filePath;
         }
@@ -14334,10 +14346,9 @@ namespace XRDataProcess
                 System.Environment.Exit(0);
             }
             _RoadPartF.Add(spartF);
+            GlobalExcel.GetAllMilePartD(prjdir.FullName, prjinfo, disval, prjinfo._Direction, _RoadGradeStr, ref _RoadPartF, RoadDiseaseTypes.roadtypedict, _RoadGradeDict);
             if (prjinfo._IsIRIMTD)
             {
-
-                GlobalExcel.GetAllMilePartD(prjdir.FullName, prjinfo, disval, prjinfo._Direction, _RoadGradeStr, ref _RoadPartF, RoadDiseaseTypes.roadtypedict, _RoadGradeDict);
                 if (IsSpeed)
                 {
                     GlobalExcel.GetSpeedMeanVal(prjinfo, prjdir, _RoadPartF, ref _SpeedVal);
@@ -15573,14 +15584,14 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, double[] 
                             if (dis == 5)
                             {
                                 line += ",";
-                                double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea + RoadDiseaseTypes.roaddis[roadType][dis + 1].totalarea;
+                                double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]) + GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis + 1]);
                                 line += area == 0 ? area.ToString() : area.ToString("f2");
                                 dis++;
                             }
                             else
                             {
                                 line += ",";
-                                double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
+                                double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]);
                                 line += area == 0 ? area.ToString() : area.ToString("f2");
                             }
                         }
@@ -15588,7 +15599,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, double[] 
                         {
                             line += ",";
 
-                            double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
+                            double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]);
                             line += area == 0 ? area.ToString() : area.ToString("f2");
 
                         }
@@ -15647,7 +15658,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
 
                 double smile = RoadPart10M[i].mile;
                 //double emile = RoadPart10M[i + 1].mile;
-                string s1 = (smile * 0.001).ToString("f3");
+                string s1 = GJNumberFormat.StandardMileage(smile * 0.001);
 
                 double lValue = 0;
                 double rValue = 0;
@@ -15852,7 +15863,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
 
                 double smile = _RoadPart[i].mile;
                 //double emile = RoadPart10M[i + 1].mile;
-                string s1 = (smile * 0.001).ToString("f3");
+                string s1 = GJNumberFormat.StandardMileage(smile * 0.001);
                 line = string.Join(",", s1, _LMTDMeanVal[i].ToString("f2"), _CMTDMeanVal[i].ToString("f2"), _RMTDMeanVal[i].ToString("f2"));
                 datas.Add(line);
             }
@@ -15885,7 +15896,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                 for (int i = 0; i < lenRut; i++)
                 {
                     double smile = _RoadPart[i].mile;
-                    string s1 = (smile * 0.001).ToString("f3");
+                    string s1 = GJNumberFormat.StandardMileage(smile * 0.001);
                     string line = string.Join(",", s1, _LRutMeanVal[i].ToString("f1"), _RRutMeanVal[i].ToString("f1"), _SRutMeanVal[i].ToString("f1"));
                     datas.Add(line);
                 }
@@ -15896,7 +15907,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                 {
                     int _colcnt = 0;
                     double smile = _RoadPart[i].mile;
-                    string s1 = (smile * 0.001).ToString("f3");
+                    string s1 = GJNumberFormat.StandardMileage(smile * 0.001);
                     string line = string.Join(",", s1, _LRutMeanVal[i].ToString("f1"), _RRutMeanVal[i].ToString("f1"), _SRutMeanVal[i].ToString("f1"));
                     datas.Add(line);
                 }
@@ -15952,7 +15963,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 {
                     double smile = RoadPart10M[i].mile;
                     //double emile = RoadPart10M[i + 1].mile;
-                    string s1 = (smile * 0.001).ToString("f3");
+                    string s1 = GJNumberFormat.StandardMileage(smile * 0.001);
 
                     if (dicGps != null && dicGps != null)
                     {
@@ -16110,7 +16121,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                     int milelength = Math.Abs(smile - emile);
                     //病害汇总表
 
-                    line = string.Join(",", (smile * 0.001).ToString("f3"), _RoadConfig.DetectWidth, ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength).ToString("f2"));
+                    line = string.Join(",", GJNumberFormat.StandardMileage(smile * 0.001), _RoadConfig.DetectWidth, ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength).ToString("f2"));
                     for (int dis = 0; dis < RoadDiseaseTypes.roaddis[roadType].Length; dis++)
                     {
                         if (roadType == 0)
@@ -16372,16 +16383,16 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                 if (prjinfo._IsDIRIMTD)
                 {
                     double value = Math.Max(LIRIMeanVal[i], RIRIMeanVal[i]);
-                    line = string.Join(",", (smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), RIRIMeanVal[i].ToString("f2"), value.ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
+                    line = string.Join(",", GJNumberFormat.StandardMileage(smile * 0.001), LIRIMeanVal[i].ToString("f2"), RIRIMeanVal[i].ToString("f2"), value.ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
                 }
                 else
                 {
-                    line = string.Join(",", (smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
+                    line = string.Join(",", GJNumberFormat.StandardMileage(smile * 0.001), LIRIMeanVal[i].ToString("f2"), "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
                 }
                 datas.Add(line);
             }
             File.WriteAllLines(path, datas);
-        } 
+        }
         public static void Convent_TP2024_ChongQing(string path, ProjectInfo prjinfo, DirectoryInfo prjdir, string fileName)
         {
 
@@ -16502,7 +16513,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                     }
 
                     //disvalsn[i, colcnt++] = speedVal[i]*1000/3600;
-                    dataLine += (speedVal[i] * 1000 / 3600).ToString("f1");
+                    dataLine += speedVal != null && i < speedVal.Length ? (speedVal[i] * 1000 / 3600).ToString("f1") : "";
                     datas.Add(dataLine);
                 }
 
@@ -16547,12 +16558,12 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                 if (lDeltaHVal != null)
                 {
                     line += ",";
-                    line += lDeltaHVal[i];
+                    line += GJNumberFormat.StandardHeight(lDeltaHVal[i]);
 
                     if (hasRdlta && rDeltaHVal.Length > i)
                     {
                         line += ",";
-                        line += rDeltaHVal[i];
+                        line += GJNumberFormat.StandardHeight(rDeltaHVal[i]);
                     }
                     else
                     {
@@ -16564,7 +16575,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, SmalRectDise
                 }
                 else
                 {
-                    line += ",0,0,0";
+                    line += "," + GJNumberFormat.StandardHeight(0) + "," + GJNumberFormat.StandardHeight(0) + ",0";
                 }
                 datas.Add(line);
             }

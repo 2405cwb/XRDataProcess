@@ -36,6 +36,7 @@ namespace XRDataProcess
         /// 病害面积
         /// </summary>
         public double Area;
+        internal RuralAreaAssessment AreaAssessment;
 
         /// <summary>
         /// 病害桩号
@@ -146,6 +147,11 @@ namespace XRDataProcess
             }
 
             FirstRectNum = rectarry[0];
+            CalculateArea();
+        }
+
+        private void CalculateArea()
+        {
             string fulltype = string.Format("{0}.{1}", RoadType, RoadDisType);
 
             int typeidx = 0;
@@ -223,20 +229,20 @@ namespace XRDataProcess
         // 返回 病害类型,桩号,方格个数,面积
         public String GetRectInfoStr()
         {
-            return string.Format("{0}\n桩号:{1:K0+000}\n个数:{2}\n面积{3}", RoadDisType, m_mile, rectarry.Count, Area);
+            return string.Format("{0}\n桩号:{1:K0+000}\n个数:{2}\n面积:{3:0.00}㎡\n{4}", RoadDisType, m_mile, rectarry.Count, Area,
+                RuralDiseaseAreaRule.AreaText(RoadType, RoadDisType, Area, AreaAssessment));
         }
 
         public void Update()
         {
             rectarry.Sort(delegate(int x, int y) { return x.CompareTo(y); });
             FirstRectNum = rectarry[0];
-            Area = rectarry.Count * 0.1 * 0.1;
-
             dispos = string.Empty;
             foreach(int tidx in rectarry)
             {
                 dispos = string.Format("{0}{1}-", dispos, tidx);
             }
+            CalculateArea();
         }
     }
 }

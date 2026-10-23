@@ -564,11 +564,19 @@ namespace XRDataProcess
 
             outMoHaoData = inisetting.ReadBool("UI", "outMoHaoData",false);
             is5211MergeArea500 = inisetting.ReadBool("UI", "is5211MergeArea500", true);
+            RuralDiseaseGroupingGap = inisetting.ReadInteger("UI", nameof(RuralDiseaseGroupingGap), 3);
+            NormalizeSegmentationOptions();
+        }
+
+        internal void NormalizeSegmentationOptions()
+        {
+            // 兼容旧配置：资产表分段优先，不能同时启用短区间合并。
+            if (zcSplit) is5211MergeArea500 = false;
         }
 
         public void WriteData()
         {
-
+            NormalizeSegmentationOptions();
             try
             {
                 string userIniPath = GetUserIniPath();
@@ -716,6 +724,7 @@ namespace XRDataProcess
 
                 inisetting.WriteBool("UI", "outMoHaoData", outMoHaoData);
                 inisetting.WriteBool("UI", "is5211MergeArea500", is5211MergeArea500);
+                inisetting.WriteInteger("UI", nameof(RuralDiseaseGroupingGap), RuralDiseaseGroupingGap);
 
                     ValidateIniFile(tempIniPath);
                     // 正常完整保存成功时，保留上一版用户配置供异常恢复使用。
@@ -1216,6 +1225,14 @@ namespace XRDataProcess
         /// <summary>
         /// 低等级 5211规范要求,是否合并小于500的区间
         /// </summary>
+        private int ruralDiseaseGroupingGap = 3;
+        /// <summary>低等级农村公路露骨、松散连续分组桩号间距（米），仅支持2或3。</summary>
+        public int RuralDiseaseGroupingGap
+        {
+            get { return ruralDiseaseGroupingGap == 2 ? 2 : 3; }
+            set { ruralDiseaseGroupingGap = value == 2 ? 2 : 3; }
+        }
+
         public bool is5211MergeArea500 = true;
     }
 }

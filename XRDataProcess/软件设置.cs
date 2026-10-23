@@ -21,21 +21,57 @@ namespace XRDataProcess
     {
         XRSetting _Setting = XRSetting.GetInstance();
         RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        private ComboBox ruralDiseaseGroupingGapCombo;
+
 
         public 软件设置()
         {
             InitializeComponent();
+            // 分段选择属于具体导出任务，不再由软件设置中的全局开关控制。
+            checkBox8.Visible = is5211MergeArea500_ck.Visible = false;
+            checkBox8.Parent.Controls.Remove(checkBox8);
+            is5211MergeArea500_ck.Parent.Controls.Remove(is5211MergeArea500_ck);
+            is5211MergeArea500_ck.CheckedChanged += is5211MergeArea500_ck_CheckedChanged;
+            InitializeRuralDiseaseGroupingGap();
         }
         /// <summary>
         /// 保存
         /// </summary>
         /// <param name="sender"></param>
         /// <param name="e"></param>
+        private void InitializeRuralDiseaseGroupingGap()
+        {
+            if (_Setting.ParmStyle != StandardParmType.RuralRoadlowLevel) return;
+            var row = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                Margin = new Padding(3, 6, 3, 3)
+            };
+            row.Controls.Add(new Label
+            {
+                Text = "露骨/松散连续分组桩号间距：",
+                AutoSize = true,
+                Margin = new Padding(0, 5, 3, 0)
+            });
+            ruralDiseaseGroupingGapCombo = new ComboBox
+            {
+                Name = "ruralDiseaseGroupingGapCombo",
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = 80
+            };
+            ruralDiseaseGroupingGapCombo.Items.AddRange(new object[] { "2米", "3米" });
+            ruralDiseaseGroupingGapCombo.SelectedIndex = _Setting.RuralDiseaseGroupingGap == 2 ? 0 : 1;
+            row.Controls.Add(ruralDiseaseGroupingGapCombo);
+            flowLayoutPanel13.SetFlowBreak(txt_SplitDistance, true);
+            flowLayoutPanel13.Controls.Add(row);
+        }
+
         private void button_confirm_Click(object sender, EventArgs e)
         {
 
 
-            _Setting.is5211MergeArea500 = is5211MergeArea500_ck.Checked;
            
 
             if (radioButton37.Checked)
@@ -59,14 +95,6 @@ namespace XRDataProcess
             else
             {
                 _Setting.outSmallDisCalculateArea=false;
-            }
-            if (checkBox8.Checked)
-            {
-                _Setting.zcSplit = true;
-            }
-            else
-            {
-                _Setting.zcSplit = false;
             }
             if (checkBox7.Checked )
             {
@@ -291,6 +319,8 @@ namespace XRDataProcess
                     _Setting.cmop_rows = 33;
                 }
             }
+            if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel && ruralDiseaseGroupingGapCombo != null)
+                _Setting.RuralDiseaseGroupingGap = ruralDiseaseGroupingGapCombo.SelectedIndex == 0 ? 2 : 3;
             _Setting.WriteData();
             _RoadConfig.WriteData();
             if (old_drawdis != _Setting.SelectDrawDis
@@ -784,7 +814,9 @@ namespace XRDataProcess
         }
         private void LoadLowVillageRoad()
         {
-            is5211MergeArea500_ck.Visible = true;
+            // 低等级农村公路的分段在出表窗口选择，短区间合并是常规出表固定规则。
+            is5211MergeArea500_ck.Visible = false;
+            checkBox8.Visible = false;
             if (_Setting.is5211MergeArea500)
             {
                 is5211MergeArea500_ck.Checked = true;
@@ -1345,7 +1377,12 @@ namespace XRDataProcess
 
         private void checkBox8_CheckedChanged(object sender, EventArgs e)
         {
+            if (checkBox8.Checked) is5211MergeArea500_ck.Checked = false;
+        }
 
+        private void is5211MergeArea500_ck_CheckedChanged(object sender, EventArgs e)
+        {
+            if (is5211MergeArea500_ck.Checked) checkBox8.Checked = false;
         }
 
         private void tabPage1_Click(object sender, EventArgs e)

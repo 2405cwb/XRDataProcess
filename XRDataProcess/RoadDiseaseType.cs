@@ -255,6 +255,9 @@ namespace XRDataProcess
 
     public class UserSignMsg
     {
+        // 仅在内存中保存来源图片，病害桩号可由用户独立调整。
+        public string SourceImagePath { get; set; } = string.Empty;
+
         public UserSignMsg( string msg,Rectangle _rect,int side)
         {
             SignRect = _rect;
@@ -376,6 +379,9 @@ namespace XRDataProcess
     }
     public class StreetDisRecord
     {
+        // 仅在内存中保存来源图片，病害桩号可由用户独立调整。
+        public string SourceImagePath { get; set; } = string.Empty;
+
         /// <summary>
         /// 桩号
         /// </summary>
@@ -470,7 +476,12 @@ namespace XRDataProcess
                 }
             }
 
-            _mile = string.Format("{0:K0000+000}", curmile);
+            // 优先保留用户填写的病害桩号，旧记录缺失或格式无效时使用图片桩号。
+            string savedMile = s.Length > 1 ? s[1].Trim() : string.Empty;
+            int savedMileValue;
+            bool hasSavedMile = System.Text.RegularExpressions.Regex.IsMatch(savedMile, @"^K[0-9]+\+[0-9]{3}$")
+                && int.TryParse(savedMile.Replace("K", "").Replace("+", ""), out savedMileValue);
+            _mile = hasSavedMile ? savedMile : string.Format("{0:K0000+000}", curmile);
             _score = double.Parse(s[2]);
             _disnum = s[3];
             _dislen = s[4];

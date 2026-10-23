@@ -1239,8 +1239,12 @@ namespace XRDataProcess
         private void barButtonItem_xls_ItemClick(object sender, ItemClickEventArgs e)
         {
           // AutoTest();
-            导出路面报表区间 exceldis = new 导出路面报表区间(_Projects.Count);
+            if (_Projects.Count == 0) { MessageBox.Show("请先导入工程。"); return; }
+            导出路面报表区间 exceldis = new 导出路面报表区间(_Projects.Count, _Projects.Select(p => p._ProjectInfo).ToList());
             exceldis.ShowDialog();
+            if (!exceldis._IsExcel) return;
+            var reportProjects = _Projects.Where(p => exceldis.CanExport(p._ProjectInfo)).ToList();
+            var reportErrors = new List<string>();
             if (_Setting.ParmStyle == StandardParmType.CityRoad && _Setting.ExcelType == 6)
             {
                 设置单元编号 ZYSetUnitNum = new 设置单元编号();
@@ -1342,7 +1346,7 @@ namespace XRDataProcess
                         string[] subNames = _Setting.subData.Split(',');
                         for (int i = 0; i < subNames.Length; i += 2)
                         {
-                            foreach (SingleProject proj in _Projects)
+                            foreach (SingleProject proj in reportProjects)
                             {
                                 //需要进行分段输出
 
@@ -1372,13 +1376,13 @@ namespace XRDataProcess
 
                                 }
 
-                                proj.GenerateExcel(excelApp, outdirpath, _ExcelDisVal, _Setting.IsExcel);
+                                GenerateRoadReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, reportErrors, exceldis.UsesAssetSegmentation);
                             }
                         }
                     }
                     else
                     {
-                        foreach (SingleProject proj in _Projects)
+                        foreach (SingleProject proj in reportProjects)
                         {
 
 
@@ -1405,7 +1409,7 @@ namespace XRDataProcess
                                 }
                             }
 
-                            proj.GenerateExcel(excelApp, outdirpath, _ExcelDisVal, _Setting.IsExcel);
+                            GenerateRoadReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, reportErrors, exceldis.UsesAssetSegmentation);
                         }
                     }
                     try
@@ -1417,7 +1421,9 @@ namespace XRDataProcess
                     {
 
                     }
-                    if (_Setting.needSub)
+                    if (reportErrors.Count > 0)
+                        MessageBox.Show("部分工程出表失败：\r\n" + string.Join("\r\n", reportErrors), "出表结果");
+                    else if (_Setting.needSub)
                         MessageBox.Show("导出分段报表完成！\n注意!为保证其他功能正常,使用分段出表后请重新导入工程!");
                     else
                         MessageBox.Show("导出报表完成！");
@@ -1426,6 +1432,25 @@ namespace XRDataProcess
             _Setting.WriteData();
         }
       
+
+        private void GenerateRoadReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets)
+        {
+            bool oldAssetTemplate = _Setting.hefeiOutExcel2;
+            try
+            {
+                using (AssetLedgerService.SegmentationScope(useAssets))
+                {
+                    project.GenerateExcel(excel, output, intervals, _Setting.IsExcel);
+                    if (useAssets) AssetLedgerService.WriteReportAudit(project._ProjectInfo, output);
+                }
+            }
+            catch (Exception ex) when (ex is AssetLedgerException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                errors.Add(project._DataDir.Name + "：" + ex.Message);
+                log.Error(project._DataDir.Name + " 出表失败：" + ex);
+            }
+            finally { _Setting.hefeiOutExcel2 = oldAssetTemplate; }
+        }
 
         public void AutoTest()
         {
@@ -3116,39 +3141,21 @@ namespace XRDataProcess
                 MessageBox.Show("请打开任一工程!");
                 return;
             }
-            string highGpsFilePath = _CurProject._DataDir.FullName + "/GPSModel/gps.txt";
-            if (File.Exists(highGpsFilePath))
+            var projects = _Projects.ToList();
+            if (projects.Count == 0)
             {
-                DialogResult result = MessageBox.Show("二三维设备采集选择【是】,模块化设备采集选择【否】", "警告", MessageBoxButtons.YesNo);
-                if (result == DialogResult.Yes)
-                {
-                    _Setting.equipType = 1;
-                }
-                else
-                {
-                    _Setting.equipType = 0;
-                }
-                // result = MessageBox.Show("高精度定位模块计算是否时间统一减去一秒？", "警告", MessageBoxButtons.YesNo);
-                //if (result == DialogResult.Yes)
-                //{
-                //    _Setting.allSub1s = true;
-                //}
-                //else
-                //{
-                //    _Setting.allSub1s = false;
-                //}
+                MessageBox.Show("没有可处理的工程。");
+                return;
             }
-            this.Cursor = Cursors.WaitCursor;
-
-            foreach (SingleProject proj in _Projects)
+            if (projects.Any(proj => File.Exists(System.IO.Path.Combine(proj._DataDir.FullName, "GPSModel", "gps.txt"))))
             {
-                proj.MappingGPS2Mile();
+                DialogResult result = MessageBox.Show(this, "本批次包含高精度定位数据。二三维设备采集选择【是】，模块化设备采集选择【否】。\r\n本次选择用于整个批次。", "高精度定位设备类型", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                _Setting.equipType = result == DialogResult.Yes ? 1 : 0;
             }
-
-
-            MessageBox.Show("处理完成！");
-
-            this.Cursor = Cursors.Default;
+            using (var dialog = new GpsMatchingBatchDialog(projects))
+            {
+                dialog.ShowDialog(this);
+            }
         }
 
         private void barButtonItem6_ItemClick(object sender, ItemClickEventArgs e)
@@ -3657,8 +3664,20 @@ namespace XRDataProcess
 
         private void barButtonItem_street_xls_ItemClick(object sender, ItemClickEventArgs e)
         {
-            导出景观报表区间 exceldis = new 导出景观报表区间();
+            bool oldSub = _Setting.needSub;
+            string oldData = _Setting.subData, oldIndex = _Setting.nowSubIndexStr;
+            try { ExportStreetReports(); }
+            finally { _Setting.needSub = oldSub; _Setting.subData = oldData; _Setting.nowSubIndexStr = oldIndex; }
+        }
+
+        private void ExportStreetReports()
+        {
+            if (_Projects.Count == 0) { MessageBox.Show("请先导入工程。"); return; }
+            导出景观报表区间 exceldis = new 导出景观报表区间(_Projects.Select(p => p._ProjectInfo));
             exceldis.ShowDialog();
+            if (!exceldis._IsExcel) return;
+            var streetProjects = _Projects.Where(p => exceldis.CanExport(p._ProjectInfo)).ToList();
+            var streetErrors = new List<string>();
             if (exceldis.NeedSub)
             {
                 _Setting.needSub = true;
@@ -3680,7 +3699,8 @@ namespace XRDataProcess
                 _ExcelDisVal = new int[_Setting.StreetLenExcelNum][];
                 for (int i = 0; i < _Setting.StreetLenExcelNum; i++)
                 {
-                    string[] strs = _Setting.StreetLenExcel[i].Split(',');
+                    string[] strs = !_Setting.StreetIsExcel[i] ? new string[0]
+                        : exceldis.UsesAssetSegmentation ? new[] { "1000" } : _Setting.StreetLenExcel[i].Split(',');
                     _ExcelDisVal[i] = new int[strs.Length];
                     for (int j = 0; j < strs.Length; ++j)
                         _ExcelDisVal[i][j] = int.Parse(strs[j]);
@@ -3754,8 +3774,9 @@ namespace XRDataProcess
                         string[] subNames = _Setting.subData.Split(',');
                         for (int i = 0; i < subNames.Length; i += 2)
                         {
-                            foreach (SingleProject proj in _Projects)
+                            foreach (SingleProject proj in streetProjects)
                             {
+                                _Setting.nowSubIndexStr = subNames[i] + "," + subNames[i + 1];
                                 //需要进行分段输出
 
                                 outdirpath = fd.SelectedPath;
@@ -3784,14 +3805,14 @@ namespace XRDataProcess
                                || _Setting.ParmStyle == StandardParmType.RuralRoadChongqing
                                || _Setting.ParmStyle == StandardParmType.RuralRoadHunan || _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel)
                                 {
-                                    proj.GenerateExcel_Street(excelApp, outdirpath, _ExcelDisVal, _Setting.StreetIsExcel);
+                                    GenerateStreetReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, streetErrors, exceldis.UsesAssetSegmentation);
                                 }
                             }
                         }
                     }
                     else
                     {
-                        foreach (SingleProject proj in _Projects)
+                        foreach (SingleProject proj in streetProjects)
                         {
                             outdirpath = fd.SelectedPath;
 
@@ -3815,13 +3836,36 @@ namespace XRDataProcess
                                 || _Setting.ParmStyle == StandardParmType.RuralRoadChongqing
                                 || _Setting.ParmStyle == StandardParmType.RuralRoadHunan || _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel)
                             {
-                                proj.GenerateExcel_Street(excelApp, outdirpath, _ExcelDisVal, _Setting.StreetIsExcel);
+                                GenerateStreetReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, streetErrors, exceldis.UsesAssetSegmentation);
                             }
                         }
                     } 
                     excelApp.Quit();
-                    MessageBox.Show("导出报表完成！");
+                    MessageBox.Show(streetErrors.Count == 0 ? "导出报表完成！" : "部分工程景观出表失败：\r\n" + string.Join("\r\n", streetErrors));
                 }
+            }
+        }
+
+        private void GenerateStreetReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets)
+        {
+            bool restoreRange = _Setting.needSub;
+            int start = project._ProjectInfo._StartMile, end = project._ProjectInfo._EndMile;
+            try
+            {
+                using (AssetLedgerService.SegmentationScope(useAssets))
+                {
+                    project.GenerateExcel_Street(excel, output, intervals, _Setting.StreetIsExcel);
+                    if (useAssets) AssetLedgerService.WriteReportAudit(project._ProjectInfo, output);
+                }
+            }
+            catch (Exception ex) when (ex is AssetLedgerException || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                errors.Add(project._DataDir.Name + "：" + ex.Message);
+                log.Error(project._DataDir.Name + " 景观出表失败：" + ex);
+            }
+            finally
+            {
+                if (restoreRange) { project._ProjectInfo._StartMile = start; project._ProjectInfo._EndMile = end; }
             }
         }
 
@@ -7200,26 +7244,128 @@ namespace XRDataProcess
             } 
         }
 
-        private void barButtonItem28_ItemClick(object sender, ItemClickEventArgs e)
+        private async void barButtonItem28_ItemClick(object sender, ItemClickEventArgs e)
         {
-            FolderBrowserDialog fd = new FolderBrowserDialog();
-            fd.Description = "请选择导出简易工程：";
-            fd.SelectedPath = _Setting.DefaultPath;
-
-            List<DirectoryInfo> projects = new List<DirectoryInfo>();
-            fd.ShowDialog();
-            if (fd.SelectedPath != string.Empty)
+            const string title = "导出简易工程";
+            if (_Projects == null || _Projects.Count == 0)
             {
-                if (fd.SelectedPath.Substring(fd.SelectedPath.Length - 1) == "\\")
+                MessageBox.Show(this, "请先打开需要导出的工程。", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            // 固定本次工程列表，全部预检通过后才创建输出文件。
+            List<SingleProject> projects = _Projects.ToList();
+            string outputDirectory;
+            using (var dialog = new VistaFolderBrowserDialog())
+            {
+                dialog.Description = "选择简易工程输出目录（共 " + projects.Count + " 个工程）\r\n"
+                    + "自动按原工程名创建子目录，不导出图片。请勿选择源工程的上级、工程本身或内部目录。";
+                dialog.SelectedPath = _Setting.DefaultPath;
+                dialog.ShowNewFolderButton = true;
+                dialog.UseDescriptionForTitle = true;
+                while (true)
                 {
-                    fd.SelectedPath = fd.SelectedPath.Remove(fd.SelectedPath.Length - 1);
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    try
+                    {
+                        SlimProjectExportPaths.Validate(projects.Select(p => p._DataDir.FullName), dialog.SelectedPath);
+                        outputDirectory = dialog.SelectedPath;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, ex.Message, "输出目录不可用", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
                 }
+            }
 
-                foreach (SingleProject proj in _Projects)
+            var completed = new List<string>();
+            var failures = new List<string>();
+            using (var progress = new Form())
+            {
+                progress.Text = title;
+                progress.StartPosition = FormStartPosition.CenterParent;
+                progress.FormBorderStyle = FormBorderStyle.FixedDialog;
+                progress.ControlBox = false;
+                progress.ShowInTaskbar = false;
+                progress.ClientSize = new Size(620, 125);
+                var label = new System.Windows.Forms.Label { Left = 18, Top = 15, Width = 584, Height = 64, AutoEllipsis = true };
+                var bar = new System.Windows.Forms.ProgressBar { Left = 18, Top = 87, Width = 584, Height = 18, Style = System.Windows.Forms.ProgressBarStyle.Marquee };
+                progress.Controls.Add(label);
+                progress.Controls.Add(bar);
+                barButtonItem28.Enabled = false;
+                bool wasEnabled = Enabled;
+                try
                 {
-                    proj.CreateSlimProj(fd.SelectedPath);
+                    progress.Show(this);
+                    Enabled = false;
+                    for (int index = 0; index < projects.Count; ++index)
+                    {
+                        SingleProject project = projects[index];
+                        label.Text = "正在导出 " + (index + 1) + "/" + projects.Count + "：" + project._DataDir.Name
+                            + "\r\n输出目录：" + outputDirectory + "\r\n请等待导出完成。";
+                        try
+                        {
+                            string target = await System.Threading.Tasks.Task.Run(() => project.CreateSlimProj(outputDirectory));
+                            completed.Add(target);
+                        }
+                        catch (Exception ex)
+                        {
+                            failures.Add(ex.Message);
+                        }
+                    }
                 }
-                MessageBox.Show("导出简易工程成功");
+                finally
+                {
+                    Enabled = wasEnabled;
+                    barButtonItem28.Enabled = true;
+                    progress.Close();
+                }
+            }
+            ShowSlimProjectExportResult(outputDirectory, completed, failures);
+        }
+
+        private void ShowSlimProjectExportResult(string outputDirectory, List<string> completed, List<string> failures)
+        {
+            string title = failures.Count == 0 ? "简易工程导出完成" :
+                (completed.Count == 0 ? "简易工程导出失败" : "简易工程部分导出成功");
+            using (var result = new Form())
+            {
+                result.Text = title;
+                result.StartPosition = FormStartPosition.CenterParent;
+                result.ClientSize = new Size(760, 450);
+                result.MinimumSize = new Size(640, 360);
+                result.ShowInTaskbar = false;
+                result.MinimizeBox = false;
+                result.MaximizeBox = false;
+                result.Icon = failures.Count == 0 ? SystemIcons.Information :
+                    (completed.Count == 0 ? SystemIcons.Error : SystemIcons.Warning);
+                var summary = new System.Windows.Forms.Label {
+                    Left = 18, Top = 15, Width = 720, Height = 44,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                    Text = title + "：共 " + (completed.Count + failures.Count) + " 个工程，成功 " + completed.Count
+                        + " 个，失败 " + failures.Count + " 个。\r\n"
+                        + (failures.Count == 0 ? "可打开输出目录查看结果。" : "请查看以下原因；未完成目录请勿当作完整工程使用。")
+                };
+                var path = new System.Windows.Forms.TextBox { Left = 18, Top = 64, Width = 724,
+                    ReadOnly = true, Text = outputDirectory, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+                var details = new System.Windows.Forms.TextBox { Left = 18, Top = 96, Width = 724, Height = 292,
+                    ReadOnly = true, Multiline = true, ScrollBars = System.Windows.Forms.ScrollBars.Vertical,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+                details.Text = (completed.Count == 0 ? "" : "成功工程：\r\n" + string.Join("\r\n", completed))
+                    + (failures.Count == 0 ? "" : "\r\n\r\n失败工程及原因：\r\n" + string.Join("\r\n\r\n", failures));
+                details.Select(0, 0);
+                var open = new System.Windows.Forms.Button { Left = 492, Top = 405, Width = 138, Height = 28,
+                    Text = "打开输出目录", Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+                open.Click += (sender, e) => {
+                    try { Process.Start("explorer.exe", "\"" + outputDirectory + "\""); }
+                    catch (Exception ex) { MessageBox.Show(result, "无法打开输出目录：\r\n" + ex.Message, title); }
+                };
+                var close = new System.Windows.Forms.Button { Left = 642, Top = 405, Width = 100, Height = 28,
+                    Text = "关闭", DialogResult = DialogResult.OK, Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+                result.Controls.AddRange(new Control[] { summary, path, details, open, close });
+                result.AcceptButton = close;
+                result.CancelButton = close;
+                result.ShowDialog(this);
             }
         }
 
@@ -7793,9 +7939,14 @@ namespace XRDataProcess
 
         private void barButtonItem40_ItemClick(object sender, ItemClickEventArgs e)
         {
-            gjModelSelectForm form = new gjModelSelectForm();
+            gjModelSelectForm form = new gjModelSelectForm(_Projects.Select(p => p._ProjectInfo));
             if (form.ShowDialog() != DialogResult.OK)
             {
+                return;
+            }
+            if (form.UsesOutputSelection)
+            {
+                ExportSelectedNationalInspection(form.SelectedOutputs, form.UsesAssetSegmentation);
                 return;
             }
             if (_Setting.gjStandardNew == hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程)
@@ -8605,6 +8756,110 @@ namespace XRDataProcess
         }
 
 
+
+        private void ExportSelectedNationalInspection(HashSet<string> selection, bool useAssets = false)
+        {
+            if (_Projects.Count == 0)
+            {
+                MessageBox.Show("请先导入工程。", "国检转换");
+                return;
+            }
+            if (_Setting.ParmStyle != StandardParmType.DegreeRoad2018 && _Setting.ParmStyle != StandardParmType.RuralRoadlowLevel)
+            {
+                MessageBox.Show("当前国检模式支持等级公路2018和低等级农村公路。", "国检转换");
+                return;
+            }
+            try
+            {
+                if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel)
+                {
+                    if (_Setting.SelectDrawDis == 1) MyExcelVillageDegreeSmall.LoadXlsParm();
+                    else MyExcelVillageDegree.LoadXlsParm();
+                }
+                else
+                {
+                    if (_Setting.SelectDrawDis == 1) MyExcelDegreeSmall2018.LoadXlsParm();
+                    else MyExcelDegree2018.LoadXlsParm();
+                }
+                string template = _Setting.gjStandardNew == hnEnumTools.CityModelItem.河南省单位一农村路定制
+                    ? Path.Combine(System.Windows.Forms.Application.StartupPath, "报表模板", "国检转换2024", "河南省单位一定制表头文本.txt")
+                    : Path.Combine(System.Windows.Forms.Application.StartupPath, "报表模板", "国检转换2025", "通用性模板导出.txt");
+                if (_Setting.gjStandardNew != hnEnumTools.CityModelItem.农养国省道路况检测数据提交格式_2026年)
+                    GJTitles.SetPara(File.ReadAllLines(template).ToList());
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("国检参数或模板加载失败：" + ex.Message, "国检转换");
+                return;
+            }
+            string city = null;
+            int succeeded = 0;
+            var errors = new List<string>();
+            foreach (var project in _Projects)
+            {
+                string stage = null;
+                string backup = null;
+                string destination = Path.Combine(project._DataDir.FullName, "ConverSource");
+                try
+                {
+                    string code = project._ProjectInfo._RoadCode;
+                    if (string.IsNullOrWhiteSpace(code) || code.Length < 4)
+                        throw new InvalidOperationException("道路编号缺失或不足4位。");
+                    if (city == null)
+                    {
+                        using (var dialog = new ConventGetRoadNumberForm(code))
+                        {
+                            dialog.ShowDialog(this);
+                            if (!dialog.Ok) return;
+                            city = dialog.CityNum;
+                        }
+                    }
+                    project._ProjectInfo._CityCode = city;
+                    string name = code.Substring(0, 4) + city + (project._ProjectInfo._Direction > 0 ? "A" : "B");
+                    if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                        throw new InvalidOperationException("路线或县区编码含非法文件名字符。");
+                    stage = Path.Combine(project._DataDir.FullName, ".gj-export-" + Guid.NewGuid().ToString("N"));
+                    string root = Path.Combine(stage, name);
+                    Directory.CreateDirectory(root);
+                    project.ExportSelectedGjWithSegmentation(root, name, selection, useAssets);
+                    if (_Setting.gjStandardNew == hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程)
+                    {
+                        string time = project._ProjectInfo._DataDate + project._ProjectInfo._DataTime;
+                        if (selection.Contains("DR")) Directory.CreateDirectory(Path.Combine(root, "Images", time));
+                        if (selection.Contains("LBIFile")) Directory.CreateDirectory(Path.Combine(root, "ViewImages", time));
+                    }
+                    // 完成全部选中成果后再替换；生成失败不删除现有 ConverSource。
+                    if (Directory.Exists(destination))
+                    {
+                        backup = destination + ".backup-" + Guid.NewGuid().ToString("N");
+                        Directory.Move(destination, backup);
+                    }
+                    try { Directory.Move(stage, destination); stage = null; }
+                    catch
+                    {
+                        if (backup != null && !Directory.Exists(destination)) Directory.Move(backup, destination);
+                        throw;
+                    }
+                    succeeded++;
+                    if (backup != null)
+                    {
+                        try { Directory.Delete(backup, true); }
+                        catch (Exception ex) { errors.Add(project._DataDir.Name + "：已导出，旧成果备份未清理：" + backup + "；" + ex.Message); }
+                    }
+                }
+                catch (Exception ex) { errors.Add(project._DataDir.Name + "：" + ex.Message); }
+                finally
+                {
+                    if (stage != null && Directory.Exists(stage))
+                    {
+                        try { Directory.Delete(stage, true); }
+                        catch (Exception ex) { errors.Add("临时成果保留于 " + stage + "：" + ex.Message); }
+                    }
+                }
+            }
+            MessageBox.Show("国检转换完成：成功 " + succeeded + "/" + _Projects.Count + "。成果位于各工程 ConverSource。"
+                + (errors.Count == 0 ? "" : "\r\n\r\n" + string.Join("\r\n", errors)), "国检转换");
+        }
 
         private void CreateVillageExcelSource2024(SingleProject pro, string ProName, hnEnumTools.CityModelItem standard, string suff)
         {
@@ -9930,10 +10185,7 @@ namespace XRDataProcess
 
         private void barButtonItem55_ItemClick(object sender, ItemClickEventArgs e)
         {
-            MessageBox.Show("即将启动资产表数据库生成软件，请将生成或修改后的propertyInfo.db复制到【二维内业数据处理软件】运行目录下，以供进行资产表操作。");
-
-            string helpfile = System.Windows.Forms.Application.StartupPath + "\\ExcelDataToSqllite\\ExcelDataToSqllite.exe";
-            System.Diagnostics.Process.Start(helpfile);
+            using (var dialog = new AssetLedgerDialog(_Projects.Select(p => p._ProjectInfo))) dialog.ShowDialog(this);
         }
 
         private void dockPanel_main_data_Click_1(object sender, EventArgs e)
@@ -10296,10 +10548,18 @@ namespace XRDataProcess
 
             return File.ReadAllText(versionFile).Trim();
         }
+        // 软件服务平台尚未开放，暂时关闭启动更新授权；平台就绪后改为 true。
+        private static readonly bool EnableStartupUpdate = false;
+
         private async void MainForm_Shown(
      object sender,
      EventArgs e)
         {
+            if (!EnableStartupUpdate)
+            {
+                return;
+            }
+
             await AutoUpdateHelper.CheckOnStartupAsync(
                 this,
                 GetCurrentVersion(),

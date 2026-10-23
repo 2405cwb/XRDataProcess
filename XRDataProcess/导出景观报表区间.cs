@@ -12,13 +12,32 @@ namespace XRDataProcess
         XRSetting _Setting = XRSetting.GetInstance();
 
         public bool _IsExcel = false;
-        public 导出景观报表区间()
+        public 导出景观报表区间() : this(null) { }
+        internal 导出景观报表区间(IEnumerable<ProjectInfo> projects)
         {
             InitializeComponent();
+            InitializeAssetOptions(projects);
         }
 
         private void button_yes_Click(object sender, EventArgs e)
         {
+            if (!tableLayoutPanel1.Controls.OfType<CheckBox>().Any(c => Convert.ToInt32(c.Tag) >= 0 && c.Checked))
+            {
+                MessageBox.Show(this, "请至少选择一项报表。", "景观出表"); return;
+            }
+            foreach (var combo in tableLayoutPanel1.Controls.OfType<ComboBox>())
+            {
+                if (!combo.Enabled) continue;
+                if (Convert.ToInt32(combo.Tag) < 0) continue;
+                if (!tableLayoutPanel1.Controls.OfType<CheckBox>().Any(c => Convert.ToInt32(c.Tag) == Convert.ToInt32(combo.Tag) && c.Checked)) continue;
+                foreach (string value in combo.Text.Split(','))
+                {
+                    int interval;
+                    if (!int.TryParse(value.Trim(), out interval) || interval <= 0)
+                    { MessageBox.Show(this, "报表区间须为正整数，多个区间使用英文逗号分隔。", "景观出表"); return; }
+                }
+            }
+            if (!CommitAssetOptions()) return;
             foreach(Control ctl in tableLayoutPanel1.Controls)
             {
                 int idx = Convert.ToInt32(ctl.Tag.ToString());
@@ -110,6 +129,12 @@ namespace XRDataProcess
             }
               
         }
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            FitReportLayout();
+        }
+
         private void RemoveRow(System.Windows.Forms.TableLayoutPanel tableLayoutPanel, int rowIndex)
         {
             if (rowIndex < 0 || rowIndex >= tableLayoutPanel.RowCount)

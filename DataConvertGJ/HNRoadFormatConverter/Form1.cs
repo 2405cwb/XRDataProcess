@@ -250,6 +250,24 @@ namespace HNRoadFormatConverter
         private CityModelItem currentStandard = CityModelItem.公路路面技术状况自动化检测规程;
         private async void barButtonItem1_ItemClick(object sender, DevExpress.XtraBars.ItemClickEventArgs e)
         {
+            barButtonItem1.Enabled = false;
+            try
+            {
+                await ExportProjectsAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "导出未完成，请检查以下工程或图片：\n" + ex.Message,
+                    "国检转换导出", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                barButtonItem1.Enabled = true;
+            }
+        }
+
+        private async Task ExportProjectsAsync()
+        {
             handelCsvFiles.Clear();
             string targetBasePath = "";
             if (_Projects.Count <= 0)
@@ -299,6 +317,19 @@ namespace HNRoadFormatConverter
             targetBasePath = dlg.SelectedPath;
 
             currentStandard = (CityModelItem)Enum.Parse(typeof(CityModelItem), barEditItem1.EditValue.ToString());
+
+            // 在复制模板、写索引和图片前完成路面图裁剪、镜像预检，失败时显示具体工程和图片。
+            if (chebtn.Checked)
+            {
+                foreach (ProjectInfo project in _Projects)
+                {
+                    if (string.IsNullOrWhiteSpace(project.RoadPicPath)
+                        || !PictureExportService.HasRoadImageOutput(project, currentStandard)) continue;
+                    label2.Text = "检查路面图导出配置与图片尺寸…";
+                    await Task.Run(() => project.PrepareRoadImageExport(currentStandard));
+                }
+            }
+
             int ImgCnt = 0; // 总待处理图片数量
 
             // 将索引目录按5000大小 分区后，存入缓冲队列
@@ -364,8 +395,7 @@ namespace HNRoadFormatConverter
                 FileHelpter.CopyFileAndDir(sourcePath, outPathResult); // 第二次调用时，路径sourcePath不更新，仍会使用旧项目的文件。如果删除则找不到文件
                 DirectoryInfo info = new DirectoryInfo(outPathResult);
 
-                DirectoryInfo tempPath;
-                //景观图像存储路径
+                // 图片目录由内业本次选中的指标决定，路面图和景观图分别处理。
                 DirectoryInfo streePic = null;
                 DirectoryInfo roadImage = null;
 
@@ -380,78 +410,25 @@ namespace HNRoadFormatConverter
                     }
 
                 }
-                // 处理不同的格式要求
-                switch (currentStandard)
+                if (currentStandard == CityModelItem.江苏省单位一定制)
                 {
-                    case CityModelItem.河南省单位一农村路定制:
-                        if (chebtn.Checked)
-                        {
-                            streePic = info.GetDirectories("景观图像").First().GetDirectories(pro._DataDate).First().GetDirectories(pro.ConvertProName + "_" + pro._DataTime, SearchOption.AllDirectories).First();
-                            roadImage = info.GetDirectories("Images").First().GetDirectories(pro._DataDate).First().GetDirectories(pro.ConvertProName + "_" + pro._DataTime, SearchOption.AllDirectories).First();
-                        }
-                        else
-                        {
-                            //删除影像文件夹
-                            string temp = outPathResult + "\\Images";
-                            string temp1 = outPathResult + "\\景观图像";
-                            Directory.Delete(temp, true);
-                            Directory.Delete(temp1, true);
-                        }
-                        break;
-                    case CityModelItem.湖南省单位一定制:
-                    case CityModelItem.农养国省道路况检测数据提交格式_2026年:
-                        if (chebtn.Checked)
-                        {
-                            tempPath = info.GetDirectories("前方图像").First();
-                            streePic = tempPath.GetDirectories().First().GetDirectories().First();
-                            roadImage = info.GetDirectories("Images").First().GetDirectories("0", SearchOption.AllDirectories).First();
-                        }
-                        else
-                        {
-                            //删除影像文件夹
-                            string temp = outPathResult + "\\Images";
-                            string temp1 = outPathResult + "\\前方图像";
-                            Directory.Delete(temp, true);
-                            Directory.Delete(temp1, true);
-                        }
-                        break;
-                    case CityModelItem.江苏省单位一定制:
-                        if (chebtn.Checked)
-                        {
-                            _Suf = ".jpeg";
-
-                            streePic = info.GetDirectories("ViewImages").First().GetDirectories(pro._DataDate + pro._DataTime, SearchOption.AllDirectories).First();
-                            roadImage = info.GetDirectories("Images").First().GetDirectories(pro._DataDate + pro._DataTime, SearchOption.AllDirectories).First();
-                        }
-                        else
-                        {
-                            //删除影像文件夹
-                            string temp = outPathResult + "\\Images";
-                            string temp1 = outPathResult + "\\ViewImage";
-                            Directory.Delete(temp, true);
-                            Directory.Delete(temp1, true);
-                        }
-                        break;
-                    default:
-                        if (chebtn.Checked)
-                        {
-                            streePic = info.GetDirectories("ViewImages").First().GetDirectories(pro._DataDate + pro._DataTime, SearchOption.AllDirectories).First();
-                            roadImage = info.GetDirectories("Images").First().GetDirectories(pro._DataDate + pro._DataTime, SearchOption.AllDirectories).First();
-                        }
-                        else
-                        {
-                            //删除影像文件夹
-                            string temp = outPathResult + "\\Images";
-                            string temp1 = outPathResult + "\\ViewImages";
-                            Directory.Delete(temp, true);
-                            Directory.Delete(temp1, true);
-                        }
-                        break;
+                    _Suf = ".jpeg";
+                }
+                if (chebtn.Checked)
+                {
+                    if (!string.IsNullOrWhiteSpace(pro.RoadPicPath))
+                        roadImage = PictureExportService.FindImageDirectory(info, pro, currentStandard, true);
+                    if (!string.IsNullOrWhiteSpace(pro.StreetPicPath))
+                        streePic = PictureExportService.FindImageDirectory(info, pro, currentStandard, false);
+                }
+                else
+                {
+                    PictureExportService.RemoveImageDirectories(info, currentStandard);
                 }
                 DeleteEmptyFolder(info.FullName);
                 if (chebtn.Checked)
                 {
-                    if (!string.IsNullOrWhiteSpace(pro.RoadPicPath))
+                    if (roadImage != null)
                     { 
                         var (cnt, roadImageIdx_5000_split) = ConvertPci(pro, roadImage, true);
                         ImgCnt += cnt;
@@ -461,7 +438,7 @@ namespace HNRoadFormatConverter
                     {
                         Console.WriteLine((proIndex, roadImage));
                     }
-                    if (!string.IsNullOrWhiteSpace(pro.StreetPicPath))
+                    if (streePic != null)
                     {
                         
                         var (cnt, streePicIdx_5000_split) = ConvertPci(pro, streePic, false);

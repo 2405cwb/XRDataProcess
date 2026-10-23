@@ -4828,7 +4828,8 @@ namespace XRDataProcess
             List<UserSignMsg> dataInfos = new List<UserSignMsg>();
             foreach (var item in files)
             {
-                dataInfos.AddRange(File.ReadAllLines(item.FullName).Select(line => new UserSignMsg(line)));
+                string sourceImagePath = item.FullName.Substring(0, item.FullName.Length - "_UserSign.txt".Length);
+                dataInfos.AddRange(File.ReadAllLines(item.FullName).Select(line => new UserSignMsg(line) { SourceImagePath = sourceImagePath }));
             }
             List<StreetDisRecord> allStreetDis = new List<StreetDisRecord>();
             allStreetDis.AddRange(_StreetDisRecord);
@@ -5004,7 +5005,7 @@ namespace XRDataProcess
                 //获得图片地址
                 if (item.isHasRect())
                 {
-                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item.Mile.Replace("K", "").Replace("+", "")), item.Side);
+                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item.Mile.Replace("K", "").Replace("+", "")), item.Side, item.SourceImagePath);
                     MyStreetMile2DisInfo info = new MyStreetMile2DisInfo();
                     info.Rect = item.SignRect;
                     info.Mile = int.Parse(item.Mile.Replace("K", "").Replace("+", ""));
@@ -5025,7 +5026,7 @@ namespace XRDataProcess
                 //获得图片地址
                 if (item.isHasRect())
                 {
-                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item._mile.Replace("K", "").Replace("+", "")), item.Side);
+                    string streetPciturePath = getStreetPcitureFilePath(prjdir.FullName, int.Parse(item._mile.Replace("K", "").Replace("+", "")), item.Side, item.SourceImagePath);
                     MyStreetMile2DisInfo info = new MyStreetMile2DisInfo();
                     info.Rect = item.SignRect;
                     info.DisInfo = item._disname;
@@ -5138,8 +5139,18 @@ namespace XRDataProcess
             }
         }
 
-        private static string getStreetPcitureFilePath(string prjdir, int mile, int side)
+        private static string getStreetPcitureFilePath(string prjdir, int mile, int side, string sourceImagePath = null)
         {
+            // 有来源图片时直接使用原图，避免用户修改桩号后找错图片或找不到图片。
+            if (!string.IsNullOrEmpty(sourceImagePath))
+            {
+                if (!File.Exists(sourceImagePath))
+                {
+                    throw new FileNotFoundException($"病害桩号 {mile:K0+000} 的来源景观图片不存在：{sourceImagePath}", sourceImagePath);
+                }
+                return sourceImagePath;
+            }
+
             string path = prjdir + $"\\StreetImg\\Camera{side}\\Street2Mile.txt";
             List<string> pictureFileTxt = File.ReadAllLines(path).ToList();
 
@@ -5162,10 +5173,11 @@ namespace XRDataProcess
                 }
             }
 
-            string filePath = mile2Paths.Where(t => t.Mile == mile).FirstOrDefault().FilePath;
+            MyStreetMile2Path matchedPicture = mile2Paths.FirstOrDefault(t => t.Mile == mile);
+            string filePath = matchedPicture == null ? null : matchedPicture.FilePath;
             if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
             {
-                throw new Exception($"未在{path}下找到所在桩号的景观图片，导致无法输出图片,请检查!");
+                throw new Exception($"病害桩号 {mile:K0+000} 未在 {path} 中找到有效的景观图片，无法输出病害图片，请检查映射文件和原图。");
             }
             return filePath;
         }
@@ -8318,7 +8330,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                     for (int dis = 0; dis < RoadDiseaseTypes.roaddis[roadType].Length; dis++)
                     {
                         line += ",";
-                        double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
+                        double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]);
                         line += area == 0 ? area.ToString() : area.ToString("f2");
                     }
 
@@ -9011,13 +9023,13 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                                 if (dis == 0 || dis == 2)
                                 {
 
-                                    double area = RoadDiseaseTypes.roaddis[roadType][dis + 1].totalarea;
+                                    double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis + 1]);
                                     sn_temp_arr[ind] += area;
                                     dis++;
                                 }
                                 else
                                 {
-                                    double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
+                                    double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]);
                                     sn_temp_arr[ind] += area;
                                 }
                                 break;
@@ -9025,21 +9037,21 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                                 if (dis == 1)
                                 {
                                     line += ",";
-                                    double area = RoadDiseaseTypes.roaddis[roadType][dis + 1].totalarea;
+                                    double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis + 1]);
                                     line += area == 0 ? area.ToString() : area.ToString("f2");
                                     dis++;
                                 } 
                                 else
                                 {
                                     line += ",";
-                                    double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
+                                    double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]);
                                     line += area == 0 ? area.ToString() : area.ToString("f2");
                                 }
                                 break;
                             case 2:
                                 {
                                     line += ",";
-                                    double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
+                                    double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]);
                                     line += area == 0 ? area.ToString() : area.ToString("f2");
                                 }
 
@@ -9209,7 +9221,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                     for (int dis = 0; dis < RoadDiseaseTypes.roaddis[roadType].Length; dis++)
                     {
                         line += ",";
-                        double area = RoadDiseaseTypes.roaddis[roadType][dis].totalarea ;
+                        double area = GjDiseaseArea.Calculated(RoadDiseaseTypes.roaddis[roadType][dis]);
                         line += area == 0 ? area.ToString() : area.ToString("f2");
                         // _Worksheet.Cells[rowCount, colcnt++] = RoadDiseaseTypes.roaddis[roadType][dis].totalarea.ToString("f2");
                     }

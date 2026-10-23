@@ -32,6 +32,7 @@ namespace XRDataProcess
         /// 病害面积
         /// </summary>
         public double Area;
+        internal RuralAreaAssessment AreaAssessment;
 
         /// <summary>
         /// 病害桩号
@@ -316,11 +317,13 @@ namespace XRDataProcess
                 }
             }
            
-            return string.Format("{0}\n桩号:{1:K0+000}\n病害框长度:{2:0.000}m\n病害框宽度:{3:0.000}m\n{4}",
+            return string.Format("{0}\n桩号:{1:K0+000}\n病害框长度:{2:0.000}m\n病害框宽度:{3:0.000}m\n面积:{4:0.00}㎡\n{5}\n{6}",
                 RoadDisType,
                 m_mile,
                 Math.Max(withval, heightval),
                 Math.Min(withval, heightval),
+                Area,
+                RuralDiseaseAreaRule.AreaText(RoadType, RoadDisType, Area, AreaAssessment),
                 remarks);
         }
     }

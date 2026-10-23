@@ -1494,6 +1494,7 @@ namespace XRDataProcess
                 while ((strline = sr.ReadLine()) != null)
                 {
                     StreetDisRecord trecord = new StreetDisRecord(strline, (int)curmile, type);
+                    trecord.SourceImagePath = System.IO.Path.GetFullPath(System.IO.Path.ChangeExtension(RecInfoFilename, null));
                     if (trecord.isOK)
                     {
                         disRecord.Add(trecord);
@@ -1515,6 +1516,7 @@ namespace XRDataProcess
                 while ((strline = sr.ReadLine()) != null)
                 {
                     UserSignMsg userSignMsg = new UserSignMsg(strline);
+                    userSignMsg.SourceImagePath = RecInfoFilename.Substring(0, RecInfoFilename.Length - "_UserSign.txt".Length);
                     if (!infos.Contains(userSignMsg))
                     {
                         infos.Add(userSignMsg);

@@ -21,9 +21,10 @@ namespace XRDataProcess
 
         public bool _IsExcel = false;
 
-        public 导出路面报表区间(int ProjectNum)
+        public 导出路面报表区间(int ProjectNum, List<ProjectInfo> projects = null)
         {
             InitializeComponent();
+            InitializeAssetOptions(projects);
             if (ProjectNum > 1)
             {
                 button_SetExcelMile.Visible = false;
@@ -34,6 +35,18 @@ namespace XRDataProcess
 
         private void button_yes_Click(object sender, EventArgs e)
         {
+            if (!tableLayoutPanel1.Controls.OfType<CheckBox>().Any(c => c.Checked && int.TryParse(Convert.ToString(c.Tag), out int index) && index >= 0))
+            {
+                MessageBox.Show(this, "请至少选择一项报表。", "报表输出");
+                return;
+            }
+            double detectWidth;
+            if (!double.TryParse(textBox_detectwidth.Text, out detectWidth) || detectWidth <= 0 || double.IsNaN(detectWidth) || double.IsInfinity(detectWidth))
+            {
+                MessageBox.Show(this, "检测路面宽度必须是大于0的米数。", "报表输出");
+                return;
+            }
+            if (!CommitAssetOptions()) return;
             foreach (Control ctl in tableLayoutPanel1.Controls)
             {
                 int idx = Convert.ToInt32(ctl.Tag.ToString());
@@ -61,7 +74,7 @@ namespace XRDataProcess
             _Setting.DetectNum = comboBox_DetectNum.Text;
             _Setting.DistrictCode = textBox_DistrictCode.Text;
             _Setting.WriteData();
-            _RoadConfig.DetectWidth = double.Parse(textBox_detectwidth.Text);
+            _RoadConfig.DetectWidth = detectWidth;
             _RoadConfig.WriteData();
 
             this.Close();

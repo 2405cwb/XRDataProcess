@@ -14,6 +14,12 @@ namespace HNRoadFormatConverter.Entitys
         /// </summary>
         public string PicPath { get; set; }
 
+        /// <summary>仅线阵路面图携带有效区域，前方图像和普通工程为 null。</summary>
+        public Services.ImageProcessing.RoadImageCropOptions RoadCrop { get; set; }
+
+        /// <summary>路面图所属二三维工程的镜像设置，前方图为 null。</summary>
+        public Services.ImageProcessing.RoadImageMirrorOptions RoadMirror { get; set; }
+
         /// <summary>
         /// 结果图片名称
         /// </summary>

@@ -43,91 +43,10 @@ namespace XRDataProcess
         public static ProjectInfo cPorject = null;
         public static HefeiPropertyDataMange GetInstance(ProjectInfo project)
         {
-            Direction_SX = project._Direction == 1 ? true : false;
+            var rows = AssetLedgerService.Rows(project);
+            Direction_SX = project._Direction == 1;
             cPorject = project;
-            if (AllDatas == null)
-            {
-                string dbPath = string.Format(@"{0}\propertyInfo.db",
-                System.Windows.Forms.Application.StartupPath);
-                string connectStr = $" Data Source={dbPath};";
-                var sqlScope = new FrmSqlSugerTestScope<HeFeiEntity>(connectStr, SqlSugar.DbType.Sqlite);
-                AllDatas = sqlScope.LoadSysAdmin();
-            }
-            List<HeFeiEntity> datas = AllDatas.Where(
-                t => project._RoadCode.Contains(t.RoadNum)||project._RoadCode.Contains(t.RoadNum)
-                ).ToList();
-
-            if (datas.Count < 1)
-            {
-                MessageBox.Show(project._RoadName + "在资产表中未找到匹配的道路项");
-            }
-            datas = datas.OrderBy(a => a.StartMile).ToList(); //排序
-            SelectRoads = new List<RowRoad>();
-            //检查一下有没有空的
-            string grad = "四级";
-            string width = "-1";
-            foreach (var item in datas)
-            {
-                if (!string.IsNullOrWhiteSpace(item.Width))
-                {
-                    grad = item.Grad;
-                    width = item.Width;
-                }
-            }
-            foreach (var item in datas)
-            {
-                if (string.IsNullOrWhiteSpace(item.Width))
-                {
-                    item.Grad = grad;
-                    item.Width = width;
-                }
-            }
-            foreach (var data in datas)
-            {
-                RowRoad rowRoad = new RowRoad();
-                if (data.Grad.Contains("一级"))
-                {
-
-                    rowRoad.Grad = 1;
-                }
-                else if (data.Grad.Contains("二级"))
-                {
-                    rowRoad.Grad = 2;
-                }
-
-                else if (data.Grad.Contains("三级"))
-                {
-                    rowRoad.Grad = 3;
-                }
-                else if (data.Grad.Contains("四级"))
-                {
-                    rowRoad.Grad = 4;
-                }
-                else if (data.Grad.Contains("高速"))
-                {
-                    rowRoad.Grad = 0;
-                }
-                rowRoad.RoadNum = data.RoadNum;
-                // rowRoad.RoadWid = double.Parse( data.Width);
-                double temp = data.StartMile * 1000;
-                rowRoad.StartMile = int.Parse(temp.ToString());
-                temp = data.EndMile * 1000;
-                rowRoad.EndMile = int.Parse(temp.ToString());
-                rowRoad.IsPub = data.IsPub.Contains("是") ? true : false;
-                rowRoad.RoadType = project._RoadType == 0 ? "沥青" : project._RoadType == 1 ? "水泥" : "砂石";
-                if (string.IsNullOrWhiteSpace(data.Width))
-                {
-                    rowRoad.RoadWid = -1;
-                }
-                else
-                {
-                    rowRoad.RoadWid = double.Parse(data.Width);
-                }
-                rowRoad.Unit = data.Unit;
-                SelectRoads.Add(rowRoad);
-            }
-            AllGetRoads = new List<RowRoad>(SelectRoads);
-
+            AllGetRoads = rows;
             return singleInstance;
         }
         public static List<HeFeiEntity> SelectDatas { get; set; }
