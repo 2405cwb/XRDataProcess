@@ -103,7 +103,59 @@ internal static class SelectedMetricsTests
         {
             Check(ex.Message.Contains(Path.Combine(source, "Images")), "malformed selected layout names directory");
         }
+        VerifyProgressBounds();
         Console.WriteLine("PASS: " + checks + " checks; fixtures: " + workspace);
+    }
+
+    private static void VerifyProgressBounds()
+    {
+        Form1 form = (Form1)FormatterServices.GetUninitializedObject(typeof(Form1));
+        BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var progressField = typeof(Form1).GetField("Process", flags);
+        var update = typeof(Form1).GetMethod("UpdatePictureExportProgress", flags);
+        using (var bar = new System.Windows.Forms.ProgressBar())
+        using (var label = new System.Windows.Forms.Label())
+        {
+            typeof(Form1).GetField("progressBar1", flags).SetValue(form, bar);
+            typeof(Form1).GetField("label2", flags).SetValue(form, label);
+            var reporter = new Progress<int>();
+            progressField.SetValue(form, reporter);
+            bar.Maximum = 51294;
+            object[] args = { reporter, 1, 51294, 51294L };
+            update.Invoke(form, args);
+            Check(bar.Value == 51294 && label.Text == "100%", "51295 overshoot must saturate without throwing");
+            Check((long)args[3] == 51294, "completed counter bounded by total");
+
+            // 控件本身的旧数值不应被当成本次累计进度。
+            args = new object[] { reporter, 1, 51294, 0L };
+            update.Invoke(form, args);
+            Check(bar.Value == 1, "count independent of previous control value");
+            args = new object[] { reporter, -10, 51294, 1L };
+            update.Invoke(form, args);
+            Check(bar.Value == 1 && (long)args[3] == 1, "negative increment ignored");
+
+            bar.Maximum = int.MaxValue;
+            args = new object[] { reporter, int.MaxValue, int.MaxValue, (long)int.MaxValue - 1 };
+            update.Invoke(form, args);
+            Check(bar.Value == int.MaxValue && label.Text == "100%", "counter and percentage avoid int overflow");
+
+            bar.Value = 0; bar.Maximum = 10;
+            args = new object[] { reporter, 75, 100, 0L };
+            update.Invoke(form, args);
+            Check(bar.Value == 10 && label.Text == "75%", "changed control maximum remains safe");
+
+            progressField.SetValue(form, new Progress<int>());
+            args = new object[] { reporter, 1, 100, 75L };
+            update.Invoke(form, args);
+            Check(bar.Value == 10 && (long)args[3] == 75, "previous run callback ignored");
+            progressField.SetValue(form, null);
+            update.Invoke(form, args);
+            Check((long)args[3] == 75, "completed or failed run callback ignored");
+            progressField.SetValue(form, reporter);
+            args = new object[] { reporter, 1, 0, 0L };
+            update.Invoke(form, args);
+            Check(bar.Value == 10 && (long)args[3] == 0, "empty export has no division by zero");
+        }
     }
 
     private static string Layout(string root, string standard, ProjectInfo project)

@@ -6072,9 +6072,7 @@ namespace XRDataProcess
                 return false;
             }
 
-            // 与GenerateIRI_NEW保持相同的有效终点。LP按道路标识桩号输出，
-            // 不能把工程总里程中多出的采样点带入LP原始IRI，否则末段目标值
-            // 会与软件IRI及实际导出的LP分别对应不同长度。
+            // 与 GenerateIRI_NEW 保持相同的采集长度限制，不按桩号差截断。
             fileLen = GetEffectiveIriRawLength(prjinfo, fileLen);
 
             // 步骤1: 模拟LoadData读取原始数据（oridata + 插值异常点）
@@ -6226,7 +6224,7 @@ namespace XRDataProcess
         }
 
         /// <summary>
-        /// 返回与国检LP道路标识范围一致的0.05m原始平整度有效点数。
+        /// 返回按采集总里程限制的0.05m原始平整度有效点数。
         /// </summary>
         private static int GetEffectiveIriRawLength(ProjectInfo prjinfo, int sourceLength)
         {
@@ -6236,11 +6234,12 @@ namespace XRDataProcess
             }
 
             int effectiveLength = prjinfo._EndDmi;
-            int markedRoadLength = Math.Abs(prjinfo._EndMile - prjinfo._StartMile);
-            if (markedRoadLength > 0)
-            {
-                effectiveLength = Math.Min(effectiveLength, markedRoadLength);
-            }
+            // 暂停按桩号差截断，保留采集总里程限制。
+            // int markedRoadLength = Math.Abs(prjinfo._EndMile - prjinfo._StartMile);
+            // if (markedRoadLength > 0)
+            // {
+            //     effectiveLength = Math.Min(effectiveLength, markedRoadLength);
+            // }
 
             if (effectiveLength <= 0)
             {

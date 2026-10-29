@@ -1436,6 +1436,8 @@ namespace XRDataProcess
         private void GenerateRoadReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets)
         {
             bool oldAssetTemplate = _Setting.hefeiOutExcel2;
+            bool restoreRange = _Setting.needSub;
+            int start = project._ProjectInfo._StartMile, end = project._ProjectInfo._EndMile;
             try
             {
                 using (AssetLedgerService.SegmentationScope(useAssets))
@@ -1449,7 +1451,12 @@ namespace XRDataProcess
                 errors.Add(project._DataDir.Name + "：" + ex.Message);
                 log.Error(project._DataDir.Name + " 出表失败：" + ex);
             }
-            finally { _Setting.hefeiOutExcel2 = oldAssetTemplate; }
+            finally
+            {
+                // 分段出表会临时改写工程范围，完成或失败后都应恢复，避免后续资产匹配只检查最后一段。
+                if (restoreRange) { project._ProjectInfo._StartMile = start; project._ProjectInfo._EndMile = end; }
+                _Setting.hefeiOutExcel2 = oldAssetTemplate;
+            }
         }
 
         public void AutoTest()

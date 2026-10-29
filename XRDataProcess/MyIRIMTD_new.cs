@@ -1460,15 +1460,14 @@ namespace XRDataProcess
             var (oridata, toridata, oritime, sdata, len) = LoadData(fpath);
 
 
-            // 国检LP按道路标识桩号范围输出；IRI也必须使用同一有效长度。
-            // 某些工程的“工程总里程数”会比道路标识终点长几米，若仍按_EndDmi
-            // 计算，则最后一个非完整10m段会包含LP中不存在的路面，导致客户复算无法对应。
+            // 按采集总里程及原始数据长度限制计算范围。
             int effectiveLength = projectInfo._EndDmi;
-            int markedRoadLength = Math.Abs(projectInfo._EndMile - projectInfo._StartMile);
-            if (markedRoadLength > 0)
-            {
-                effectiveLength = Math.Min(effectiveLength, markedRoadLength);
-            }
+            // 暂停按桩号差截断，保留采集总里程限制。
+            // int markedRoadLength = Math.Abs(projectInfo._EndMile - projectInfo._StartMile);
+            // if (markedRoadLength > 0)
+            // {
+            //     effectiveLength = Math.Min(effectiveLength, markedRoadLength);
+            // }
 
             int maxRawLen = (int)Math.Round(effectiveLength / 0.05);
             len = Math.Min(len, maxRawLen);

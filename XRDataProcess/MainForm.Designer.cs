@@ -189,7 +189,7 @@
             // ribbonControl1
             // 
             this.ribbonControl1.ApplicationButtonImageOptions.Image = ((System.Drawing.Image)(resources.GetObject("ribbonControl1.ApplicationButtonImageOptions.Image")));
-            this.ribbonControl1.EmptyAreaImageOptions.ImagePadding = new System.Windows.Forms.Padding(324, 352, 324, 352);
+            this.ribbonControl1.EmptyAreaImageOptions.ImagePadding = new System.Windows.Forms.Padding(292, 288, 292, 288);
             this.ribbonControl1.ExpandCollapseItem.Id = 0;
             this.ribbonControl1.Images = this.imageCollection1;
             this.ribbonControl1.Items.AddRange(new DevExpress.XtraBars.BarItem[] {
@@ -276,11 +276,11 @@
             this.barButtonItem59,
             this.barButtonItem60});
             this.ribbonControl1.Location = new System.Drawing.Point(0, 0);
-            this.ribbonControl1.Margin = new System.Windows.Forms.Padding(32);
+            this.ribbonControl1.Margin = new System.Windows.Forms.Padding(29, 26, 29, 26);
             this.ribbonControl1.MaxItemId = 203;
             this.ribbonControl1.MiniToolbars.Add(this.ribbonMiniToolbar1);
             this.ribbonControl1.Name = "ribbonControl1";
-            this.ribbonControl1.OptionsMenuMinWidth = 3573;
+            this.ribbonControl1.OptionsMenuMinWidth = 3216;
             this.ribbonControl1.PageHeaderItemLinks.Add(this.bar_ParmStyle);
             this.ribbonControl1.PageHeaderItemLinks.Add(this.skinRibbonGalleryBarItem3);
             this.ribbonControl1.Pages.AddRange(new DevExpress.XtraBars.Ribbon.RibbonPage[] {
@@ -307,7 +307,7 @@
             this.repositoryItemTextEdit2,
             this.repositoryItemTextEdit3,
             this.repositoryItemCheckEdit4});
-            this.ribbonControl1.Size = new System.Drawing.Size(2214, 237);
+            this.ribbonControl1.Size = new System.Drawing.Size(1993, 197);
             this.ribbonControl1.ApplicationButtonClick += new System.EventHandler(this.ribbonControl1_ApplicationButtonClick);
             this.ribbonControl1.Click += new System.EventHandler(this.ribbonControl1_Click);
             // 
@@ -1410,21 +1410,21 @@
             this.dockPanel_main_Plist.Controls.Add(this.dockPanel2_Container);
             this.dockPanel_main_Plist.Dock = DevExpress.XtraBars.Docking.DockingStyle.Left;
             this.dockPanel_main_Plist.ID = new System.Guid("132b57e6-fab6-46b4-a38b-5f32e075f440");
-            this.dockPanel_main_Plist.Location = new System.Drawing.Point(0, 237);
-            this.dockPanel_main_Plist.Margin = new System.Windows.Forms.Padding(4);
+            this.dockPanel_main_Plist.Location = new System.Drawing.Point(0, 197);
+            this.dockPanel_main_Plist.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel_main_Plist.Name = "dockPanel_main_Plist";
             this.dockPanel_main_Plist.OriginalSize = new System.Drawing.Size(200, 200);
-            this.dockPanel_main_Plist.Size = new System.Drawing.Size(200, 962);
+            this.dockPanel_main_Plist.Size = new System.Drawing.Size(180, 784);
             this.dockPanel_main_Plist.Text = "工程列表";
             this.dockPanel_main_Plist.Collapsed += new DevExpress.XtraBars.Docking.DockPanelEventHandler(this.dockPanel_main_Plist_Collapsed);
             // 
             // dockPanel2_Container
             // 
             this.dockPanel2_Container.Controls.Add(this.treeView_main);
-            this.dockPanel2_Container.Location = new System.Drawing.Point(4, 38);
-            this.dockPanel2_Container.Margin = new System.Windows.Forms.Padding(4);
+            this.dockPanel2_Container.Location = new System.Drawing.Point(4, 32);
+            this.dockPanel2_Container.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel2_Container.Name = "dockPanel2_Container";
-            this.dockPanel2_Container.Size = new System.Drawing.Size(189, 920);
+            this.dockPanel2_Container.Size = new System.Drawing.Size(170, 748);
             this.dockPanel2_Container.TabIndex = 0;
             // 
             // treeView_main
@@ -1432,9 +1432,9 @@
             this.treeView_main.Dock = System.Windows.Forms.DockStyle.Fill;
             this.treeView_main.ItemHeight = 40;
             this.treeView_main.Location = new System.Drawing.Point(0, 0);
-            this.treeView_main.Margin = new System.Windows.Forms.Padding(4);
+            this.treeView_main.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.treeView_main.Name = "treeView_main";
-            this.treeView_main.Size = new System.Drawing.Size(189, 920);
+            this.treeView_main.Size = new System.Drawing.Size(170, 748);
             this.treeView_main.TabIndex = 0;
             this.treeView_main.AfterSelect += new System.Windows.Forms.TreeViewEventHandler(this.treeView_main_AfterSelect);
             // 
@@ -1443,19 +1443,19 @@
             this.dockPanel_main_data.Controls.Add(this.dockPanel3_Container);
             this.dockPanel_main_data.Dock = DevExpress.XtraBars.Docking.DockingStyle.Fill;
             this.dockPanel_main_data.ID = new System.Guid("b525c7fd-749f-4a5f-ae6b-43d68bd5ec99");
-            this.dockPanel_main_data.Location = new System.Drawing.Point(200, 237);
-            this.dockPanel_main_data.Margin = new System.Windows.Forms.Padding(4);
+            this.dockPanel_main_data.Location = new System.Drawing.Point(180, 197);
+            this.dockPanel_main_data.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel_main_data.Name = "dockPanel_main_data";
             this.dockPanel_main_data.OriginalSize = new System.Drawing.Size(1853, 200);
-            this.dockPanel_main_data.Size = new System.Drawing.Size(2014, 962);
+            this.dockPanel_main_data.Size = new System.Drawing.Size(1813, 784);
             this.dockPanel_main_data.Text = "工程数据";
             // 
             // dockPanel3_Container
             // 
-            this.dockPanel3_Container.Location = new System.Drawing.Point(4, 38);
-            this.dockPanel3_Container.Margin = new System.Windows.Forms.Padding(4);
+            this.dockPanel3_Container.Location = new System.Drawing.Point(4, 32);
+            this.dockPanel3_Container.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel3_Container.Name = "dockPanel3_Container";
-            this.dockPanel3_Container.Size = new System.Drawing.Size(2006, 920);
+            this.dockPanel3_Container.Size = new System.Drawing.Size(1805, 748);
             this.dockPanel3_Container.TabIndex = 0;
             // 
             // dockPanel1
@@ -1470,14 +1470,14 @@
             // 
             // MainForm
             // 
-            this.AutoScaleDimensions = new System.Drawing.SizeF(10F, 22F);
+            this.AutoScaleDimensions = new System.Drawing.SizeF(9F, 18F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(2214, 1199);
-            this.Controls.Add(this.dockPanel_main_data);
+            this.ClientSize = new System.Drawing.Size(1993, 981);
             this.Controls.Add(this.dockPanel_main_Plist);
+            this.Controls.Add(this.dockPanel_main_data);
             this.Controls.Add(this.ribbonControl1);
             this.IconOptions.Icon = ((System.Drawing.Icon)(resources.GetObject("MainForm.IconOptions.Icon")));
-            this.Margin = new System.Windows.Forms.Padding(4);
+            this.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.Name = "MainForm";
             this.Ribbon = this.ribbonControl1;
             this.Text = "内业处理软件";

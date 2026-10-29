@@ -262,6 +262,8 @@ namespace HNRoadFormatConverter
             }
             finally
             {
+                // 结束后丢弃消息队列中尚未处理的进度回调。
+                this.Process = null;
                 barButtonItem1.Enabled = true;
             }
         }
@@ -479,23 +481,11 @@ namespace HNRoadFormatConverter
             this.progressBar1.Minimum = 0;
             label2.Text = "0%";
             this.progressBar1.Maximum = Math.Max(ImgCnt, 1);
-            this.Process = new Progress<int>(
-
-
-                Value =>
-
-                {
-                    if (ImgCnt <= 0)
-                    {
-                        return;
-                    }
-
-                    progressBar1.Value += Value;
-                    int value = progressBar1.Value * 100 / ImgCnt;
-                    label2.Text = value.ToString() + "%";
-                }
-
-                );
+            long completedImageCount = 0;
+            Progress<int> exportProgress = null;
+            exportProgress = new Progress<int>(increment =>
+                UpdatePictureExportProgress(exportProgress, increment, ImgCnt, ref completedImageCount));
+            this.Process = exportProgress;
 
             foreach (National2026PictureExportTask task in national2026PictureTasks)
             {
@@ -519,7 +509,23 @@ namespace HNRoadFormatConverter
             }
 
             //所有文件合并
+            this.Process = null;
+            progressBar1.Value = progressBar1.Maximum;
+            label2.Text = "100%";
             MessageBox.Show("所有项目处理完毕请检查!");
+        }
+
+        /// <summary>进度回调独立累计并限制范围，避免共享进度条变化或过期消息引发越界。</summary>
+        private void UpdatePictureExportProgress(Progress<int> reporter, int increment, int totalCount, ref long completedCount)
+        {
+            if (IsDisposed || Disposing || reporter == null || !ReferenceEquals(this.Process, reporter) || totalCount <= 0)
+            {
+                return;
+            }
+
+            completedCount = Math.Min((long)totalCount, completedCount + Math.Max(0L, increment));
+            progressBar1.Value = (int)Math.Max(progressBar1.Minimum, Math.Min((long)progressBar1.Maximum, completedCount));
+            label2.Text = (completedCount * 100L / totalCount).ToString() + "%";
         }
 
 

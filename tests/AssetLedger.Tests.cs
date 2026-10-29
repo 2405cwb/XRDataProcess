@@ -142,6 +142,7 @@ internal static class AssetLedgerTests
             PropertyDataManger.GetInstance(clipped); var cut = new List<MilePart>(); PropertyDataManger.updateInfo(ref cut, Materials, Grades);
             Check(cut.Select(x => x.mile).SequenceEqual(new[] { 100, 1500, 1600 }), "Project boundary clipping");
             VerifySegmentationRules(p, settings, root);
+            VerifyTaogeProject(root);
 
             string projectData = @"C:\Users\cwb\Desktop\新建文件夹\资产表测试\9组组道0-1.702_上行__四川省_巴中市_平昌县_20261018_163924";
             if (File.Exists(Path.Combine(projectData, "IRIMTD", "DAQ0", "IRI_10m.txt")))
@@ -245,6 +246,27 @@ internal static class AssetLedgerTests
         Check(AssetLedgerService.MatchesMaterial(descending, 800, "沥青") && !AssetLedgerService.MatchesMaterial(descending, 800, "水泥"), "Descending boundary belongs only to next segment");
         VerifyDiseaseImport(global, settings, configType, config, project, segmented);
     }
+    private static void VerifyTaogeProject(string root)
+    {
+        string customer = @"C:\Users\cwb\Desktop\job\01二维公路软件\资产表排查\X013510403_陶格路_上行_1_四川省_攀枝花市_西区_20261002_165137\资产表样例演示.xlsx";
+        if (!File.Exists(customer)) return;
+        var sheet = AssetLedgerExcel.Read(customer).Single();
+        int header = AssetLedgerExcel.HeaderRow(sheet);
+        var ledger = AssetLedgerExcel.ConvertSheet(customer, sheet, header, AssetLedgerExcel.Match(sheet.Rows[header]), true);
+        var project = Project(Path.Combine(root, "taoge"), 0, 4414);
+        project._RoadCode = "X013510403"; project._RoadName = "陶格路"; project._District = "西区";
+        var rows = AssetLedgerService.Validate(ledger, project);
+        Check(rows.Count == 5, "Taoge full project must match five asset rows");
+        Check(AssetLedgerService.Check(ledger, project).Range == "0～4.414km", "Taoge full project display range");
+        var segmentRows = rows.Select(r => new HNDtos.RowRoad { StartMile = r.Start, EndMile = r.End,
+            RoadNum = r.RoadCode, RoadWid = r.Width, RoadType = "水泥", Grad = 4 }).ToList();
+        var points = AssetLedgerService.BuildSegments(project, segmentRows, Materials, Grades);
+        Check(points.Select(p => p.mile).SequenceEqual(new[] { 0, 1000, 2000, 3000, 4000, 4414 }), "Taoge asset segment boundaries clipped to project end");
+        project._StartMile = 3020; project._EndMile = 4000;
+        Check(AssetLedgerService.Validate(ledger, project).Count == 1, "Stale report range reproduces single matched row");
+        Console.WriteLine("Taoge verified: full 0-4.414km = 5 rows; stale 3.02-4km = 1 row.");
+    }
+
     private static void VerifyDiseaseImport(Type global, object settings, Type configType, object config, ProjectInfo project, List<MilePart> segments)
     {
         App.GetType("XRDataProcess.RoadDiseaseTypes", true).GetMethod("LoadAutoDectRoadDisParm", Flags).Invoke(null, null);

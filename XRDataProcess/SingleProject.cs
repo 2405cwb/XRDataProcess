@@ -9384,6 +9384,20 @@ namespace XRDataProcess
             if (!File.Exists(fpath)) return false;
 
             string[] syntrigstrs = File.ReadAllLines(fpath);
+            bool isLineScan;
+            List<string> lineScanMapping;
+            string lineScanError;
+            if (LineScanGpsTriggerParser.TryBuildMapping(syntrigstrs, _ProjectInfo._EndDmi,
+                out isLineScan, out lineScanMapping, out lineScanError))
+            {
+                File.WriteAllLines(System.IO.Path.Combine(_DataDir.FullName, "GPSTime2Dmi.txt"), lineScanMapping.ToArray());
+                return true;
+            }
+            if (isLineScan)
+            {
+                ReportGpsMatchingIssue(lineScanError + " 文件：" + fpath);
+                return false;
+            }
             List<String> tempStrs = new List<string>();
 
             syntrigstrs = syntrigstrs.Where(t => !(t.Contains("G") || t.Contains('g') || t.Contains('�'))
@@ -9425,6 +9439,11 @@ namespace XRDataProcess
                     continue;
                 }
 
+            }
+            if (syntrigstrs.Length == 0)
+            {
+                ReportGpsMatchingIssue("同步文件中没有可识别的触发记录。文件：" + fpath);
+                return false;
             }
             tempStrs.Add(syntrigstrs.Last());
             //对异常数据进行过滤  
@@ -9502,7 +9521,7 @@ namespace XRDataProcess
             if (File.Exists(gPath))
             {
                 string[] gStrs = File.ReadLines(gPath).ToArray();
-                if (gStrs.Length > 0)
+                if (gStrs.Length >= 2)
                 {
                     string ansLines = gStrs[gStrs.Length - 2];
                     if (ansLines.Contains("%ANS"))
@@ -9564,6 +9583,11 @@ namespace XRDataProcess
             if (File.Exists(gPath))
             {
                 var gStrs = File.ReadLines(gPath).ToList();
+                if (gStrs.Count == 0)
+                {
+                    ReportGpsMatchingIssue("GPS 文件为空。文件：" + gPath);
+                    return false;
+                }
                 var dataTmeps = gStrs.Where(t => t.Contains("%ANS")).ToList();
                 string oTimeStr = gStrs.FirstOrDefault(t => t.Contains("%ANS"));
 
@@ -10276,18 +10300,26 @@ namespace XRDataProcess
 
                 try
                 {
-                    hour = int.Parse(strs[0].Substring(0, 2));
-                    minute = int.Parse(strs[0].Substring(2, 2));
-                    second = int.Parse(strs[0].Substring(4, 5)) * 0.001;
+                    if (strs[0].Length == 12)
+                    {
+                        // 线阵触发时间为 UTC，保留毫秒与微秒，不应用旧设备的减秒规则。
+                        DateTime utc = DateTime.ParseExact(strs[0], "HHmmssffffff", System.Globalization.CultureInfo.InvariantCulture);
+                        tmap._gpsinfo._utctime = new DateTime().AddTicks(utc.TimeOfDay.Ticks);
+                    }
+                    else
+                    {
+                        hour = int.Parse(strs[0].Substring(0, 2));
+                        minute = int.Parse(strs[0].Substring(2, 2));
+                        second = int.Parse(strs[0].Substring(4, 5)) * 0.001;
+                        tmap._gpsinfo._utctime = tmap._gpsinfo._utctime.AddHours(hour);
+                        tmap._gpsinfo._utctime = tmap._gpsinfo._utctime.AddMinutes(minute);
+                        tmap._gpsinfo._utctime = tmap._gpsinfo._utctime.AddSeconds(second);
+                    }
                 }
                 catch (System.Exception)
                 {
                     continue;
                 }
-
-                tmap._gpsinfo._utctime = tmap._gpsinfo._utctime.AddHours(hour);
-                tmap._gpsinfo._utctime = tmap._gpsinfo._utctime.AddMinutes(minute);
-                tmap._gpsinfo._utctime = tmap._gpsinfo._utctime.AddSeconds(second);
 
                 tmap._dmi = float.Parse(strs[1]);
                 tmap._mile = _ProjectInfo.Dmi2Mile(tmap._dmi);

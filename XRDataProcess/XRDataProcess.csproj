@@ -550,6 +550,7 @@
       <DependentUpon>GetDiseaseFiles.cs</DependentUpon>
     </Compile>
     <Compile Include="GpsMatchingBatchDialog.cs" />
+    <Compile Include="LineScanGpsTriggerParser.cs" />
     <Compile Include="GlobalExcel.cs" />
     <Compile Include="GlobalWord.cs" />
     <Compile Include="Ladybug.cs" />
