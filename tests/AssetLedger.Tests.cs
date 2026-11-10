@@ -78,8 +78,12 @@ internal static class AssetLedgerTests
             Reject(() => AssetLedgerService.Validate(gap, p), "未覆盖");
             p._RoadCode = "CR690"; Reject(() => AssetLedgerService.Validate(doc, p), "未匹配"); p._RoadCode = "CR69";
             var otherCounty = Row(0, 1668); otherCounty.District = "其他县";
+            Reject(() => AssetLedgerService.Validate(new AssetLedger { Records = new List<AssetRecord> { otherCounty } }, p),
+                "所属县区不匹配：工程为" + p._District + "，资产表为其他县");
             doc.Records.Add(otherCounty); Check(AssetLedgerService.Validate(doc, p).Count == 2, "County isolation"); doc.Records.Remove(otherCounty);
             var opposite = Row(0, 1668); opposite.Direction = -1;
+            Reject(() => AssetLedgerService.Validate(new AssetLedger { Records = new List<AssetRecord> { opposite } }, p),
+                "方向不匹配：工程方向为上行");
             doc.Records.Add(opposite); Check(AssetLedgerService.Validate(doc, p).Count == 2, "Direction isolation"); doc.Records.Remove(opposite);
 
             string template = Path.Combine(root, "sample.xlsx");

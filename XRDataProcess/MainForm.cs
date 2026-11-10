@@ -108,6 +108,8 @@ namespace XRDataProcess
                                                       // 一行代码，解决灰色区 + 控件拖不动
             this.DpiChanged += (s, e) => ribbonControl1.Width = this.ClientSize.Width;
             InitializeComponent();
+            InitializeOfficeRepairButton();
+            InitializeProjectSplitButton();
             
 
             _Setting.ReadData();

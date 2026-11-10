@@ -116,7 +116,7 @@ internal static class LineCameraCropTests
         string invalid = CreateProject("invalid", true, 1, 600);
         string areaPath = AreaPath(invalid);
         File.Delete(areaPath);
-        Expect<InvalidDataException>(() => RoadImageCropOptions.LoadForProject(invalid), "missing valid area rejected");
+        Check(RoadImageCropOptions.LoadForProject(invalid) == null, "missing valid area uses full image");
         Check(!File.Exists(areaPath), "reading does not create missing configuration");
         foreach (string config in new[] {
             "[ValidArea]\nVersion=3\nLeftPixel=1\nRightPixel=600\nImageWidth=640\n",
@@ -179,10 +179,13 @@ internal static class LineCameraCropTests
 
     private static void TestMirrors(CityModelItem standard)
     {
-        foreach (bool line in new[] { false, true })
+        foreach (int mode in new[] { 0, 1, 2 })
         foreach (int flags in new[] { 0, 1, 2, 3 })
         {
-            string root = CreateProject("mirror-" + line + "-" + flags, line, 13, 517);
+            bool line = mode != 0;
+            bool cropped = mode == 1;
+            string root = CreateProject("mirror-" + mode + "-" + flags, line, 13, 517);
+            if (mode == 2) File.Delete(AreaPath(root));
             string config = Path.Combine(root, "mirroredSetting.ini");
             File.WriteAllText(config, "[CONFIG]\nHMirrored=" + ((flags & 1) != 0 ? "true" : "false")
                 + "\nVMirrored=" + ((flags & 2) != 0 ? "true" : "false") + "\n[StreetView]\nBrightness=50\n");
@@ -207,10 +210,11 @@ internal static class LineCameraCropTests
             foreach (string folder in new[] { standardOut, hunanOut, task.TargetDirectory.FullName })
             {
                 string result = Directory.GetFiles(folder, "*.jpg", SearchOption.AllDirectories).First();
-                CheckImage(result, line ? 504 : 640, 40);
-                CheckPixels(picture.PicPath, result, line ? 13 : 0, 14, picture.RoadMirror);
-                if (!line && flags == 0) Check(Hash(result) == sourceHash, "untransformed ordinary result is byte-identical");
+                CheckImage(result, cropped ? 504 : 640, 40);
+                CheckPixels(picture.PicPath, result, cropped ? 13 : 0, 14, picture.RoadMirror);
+                if (!cropped && flags == 0) Check(Hash(result) == sourceHash, "untransformed ordinary result is byte-identical");
             }
+            if (mode == 2) Check(!File.Exists(AreaPath(root)), "full image export does not create area configuration");
             Check(Hash(config) == configHash, "export leaves mirror configuration unchanged");
             File.WriteAllText(config, "[CONFIG]\nHMirrored=false\nVMirrored=false\n");
             Check(project.GetPicAndMiles(true, standard).First().RoadMirror == picture.RoadMirror, "active export retains mirror snapshot");

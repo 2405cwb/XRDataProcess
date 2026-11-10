@@ -164,7 +164,7 @@ namespace XRDataProcess
                         MyGPS tmp = new MyGPS();
                         tmp._Lat = double.Parse(s[2]);
                         tmp._Long = double.Parse(s[1]);
-                        tmp._Mile = string.Format("起点 K{0}+{1}", mile / 1000, mile % 1000);
+                        tmp._Mile = string.Format("起点 K{0}+{1:D3}", mile / 1000, mile % 1000);
                         _GPSMile.Add(tmp);
                     }
                     else if (cnt == len)
@@ -172,7 +172,7 @@ namespace XRDataProcess
                         MyGPS tmp = new MyGPS();
                         tmp._Lat = double.Parse(s[2]);
                         tmp._Long = double.Parse(s[1]);
-                        tmp._Mile = string.Format("终点 K{0}+{1}", mile / 1000, mile % 1000);
+                        tmp._Mile = string.Format("终点 K{0}+{1:D3}", mile / 1000, mile % 1000);
                         _GPSMile.Add(tmp);
                     }
                     else

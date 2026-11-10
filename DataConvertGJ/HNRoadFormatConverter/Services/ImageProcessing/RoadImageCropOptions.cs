@@ -22,7 +22,7 @@ namespace HNRoadFormatConverter.Services.ImageProcessing
         public int ImageWidth { get; }
         public int Width => RightPixel - LeftPixel;
 
-        /// <summary>普通工程返回 null；已识别的线阵工程配置异常时明确报错，不回退到全幅导出。</summary>
+        /// <summary>普通工程或缺少有效区域文件时返回 null；已有配置无效时明确报错。</summary>
         public static RoadImageCropOptions LoadForProject(string projectRoot)
         {
             string root = Path.GetFullPath(projectRoot);
@@ -30,8 +30,9 @@ namespace HNRoadFormatConverter.Services.ImageProcessing
             if (!File.Exists(cameraConfig)) return null;
 
             string areaPath = Path.Combine(root, "RoadImg", "LineCamValidArea.ini");
+            // 没有有效区域配置时不裁剪
             if (!File.Exists(areaPath))
-                throw ConfigurationError(root, "缺少 RoadImg/LineCamValidArea.ini，请先在二三维软件中设置并保存有效区域。");
+                return null;
 
             // 不使用会自动创建文件的 IniFiles，导出检查只读取原工程。
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

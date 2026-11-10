@@ -407,7 +407,7 @@ namespace XRDataProcess
                 BinaryReader br = new BinaryReader(fr);
 
                 double tMile = 0;
-                for (int i = 0; i < framenum; ++i, ++framecnt)
+                for (int i = 0; i < framenum; ++i)
                 {
                     fr.Position += 16;
                     ttval = br.ReadDouble();
@@ -462,11 +462,8 @@ namespace XRDataProcess
 
                         oldttval = tempSort[tempSort.Count / 2];
                     } 
-                    if (framecnt < MPDPointNum)
-                    {
-                        laserY[framecnt] = ttval;
-                    }
-                    else
+                    laserY[framecnt++] = ttval;
+                    if (framecnt == MPDPointNum)
                     {
                         YMax1 = -10000;
                         YMax2 = -10000;
@@ -510,7 +507,6 @@ namespace XRDataProcess
                         }
 
                         framecnt = 0;
-                        laserY[framecnt] = ttval;
                     }
 
                 }
@@ -588,6 +584,7 @@ namespace XRDataProcess
             double m_CurMTD;
             int m_MTDCnt = 0;
             int filecnt = 0;
+            long samplesPerWindow = (long)featurelen * 1000 / m_laspnum;
 
             int ptcnt = 0;
             double filtersum = 0.0;
@@ -624,65 +621,71 @@ namespace XRDataProcess
                 List<string> temps = new List<string>();
                 int ceshiInt = 0;
                 //bool isJunZhi = false;
-                for (int i = 0; i < framenum; ++i, ++framecnt)
+                for (int i = 0; i < framenum || (filecnt + 1 == lasfile.Count && samplesPerWindow > 0
+                    && framecnt % (ulong)samplesPerWindow == 0 && !m_IsMTDFrame0
+                    && m_SMTDdCnt + 1 == m_SMTDdnum && m_laserYIdx + 1 == MTDPOINT); ++i, ++framecnt)
                 {
 
-                    fr.Position += 16;
-                    ttval = br.ReadDouble();
-                    ceshiInt++;
-                    if (ttval < 201) ttval = 200;
-                    else if (ttval > 399) ttval = 400;
-                    else
+                    // 整窗仅缺末端点时沿用最后一次实测值，避免漏出整窗。
+                    if (i < framenum)
                     {
-
-                        if (ptcnt < 25)
+                        fr.Position += 16;
+                        ttval = br.ReadDouble();
+                        ceshiInt++;
+                        if (ttval < 201) ttval = 200;
+                        else if (ttval > 399) ttval = 400;
+                        else
                         {
-                            filtersum += ttval;
 
-                            ++ptcnt;
+                            if (ptcnt < 25)
+                            {
+                                filtersum += ttval;
+
+                                ++ptcnt;
+                            }
+                            if (value1M.Count < 500) //记录500-》1m数据
+                            {
+                                value1M.Add(ttval);
+                            }
                         }
-                        if (value1M.Count < 500) //记录500-》1m数据 
+                        if (value1M.Count >= 500)
                         {
+                            value1M.RemoveAt(0);
                             value1M.Add(ttval);
                         }
-                    }
-                    if (value1M.Count >= 500)
-                    {
-                        value1M.RemoveAt(0);
-                        value1M.Add(ttval);
-                    }
-                    // 修改：原始 ttval 用于 tmpstr 的第一部分
-                    if (_Setting.outMoHaoData)
-                    {
-                        tmpstr = ttval.ToString();  // 原始值
-                    }
-                    //取25个点，是因为平整度的纵断面原始是50mm的采样间距，构造的激光数字信号是2mm的采样间距，所以取25个点，
-                    //先把平整度的纵断面原始激光数据做个去噪，然后得到平整度纵断面数据里面差距最大值作为构造的激光数字信号去噪的差值阈值
-                    if (ptcnt >= 25)
-                    {
-
-                        filtermean = filtersum / ptcnt;
-                        if (Math.Abs(filtermean - ttval) > threshval)
+                        // 修改：原始 ttval 用于 tmpstr 的第一部分
+                        if (_Setting.outMoHaoData)
                         {
-                            ttval = oldttval;
+                            tmpstr = ttval.ToString();  // 原始值
                         }
-                        filtersum = filtersum + ttval - filtermean;
-                    }
+                        //取25个点，是因为平整度的纵断面原始是50mm的采样间距，构造的激光数字信号是2mm的采样间距，所以取25个点，
+                        //先把平整度的纵断面原始激光数据做个去噪，然后得到平整度纵断面数据里面差距最大值作为构造的激光数字信号去噪的差值阈值
+                        if (ptcnt >= 25)
+                        {
 
-                    List<double> tempSort = new List<double>(value1M);
-                    tempSort.Sort();
-                    if (value1M.Count > 0)
-                    {
+                            filtermean = filtersum / ptcnt;
+                            if (Math.Abs(filtermean - ttval) > threshval)
+                            {
+                                ttval = oldttval;
+                            }
+                            filtersum = filtersum + ttval - filtermean;
+                        }
 
-                        oldttval = tempSort[tempSort.Count / 2];
-                    }
+                        List<double> tempSort = new List<double>(value1M);
+                        tempSort.Sort();
+                        if (value1M.Count > 0)
+                        {
 
-                    // 修改：去噪后，构建完整 tmpstr 并直接写入文件（如果启用）
-                    if (_Setting.outMoHaoData)
-                    {
-                        tmpstr += "\t" + ttval.ToString();  // 原始 + 处理后
-                        slasval.WriteLine(tmpstr);
-                        slasval.Flush();  // 每行后刷新，确保数据不丢失（可选，但大文件时安全）
+                            oldttval = tempSort[tempSort.Count / 2];
+                        }
+
+                        // 修改：去噪后，构建完整 tmpstr 并直接写入文件（如果启用）
+                        if (_Setting.outMoHaoData)
+                        {
+                            tmpstr += "\t" + ttval.ToString();  // 原始 + 处理后
+                            slasval.WriteLine(tmpstr);
+                            slasval.Flush();  // 每行后刷新，确保数据不丢失（可选，但大文件时安全）
+                        }
                     }
 
                     if (m_IsMTDFrame0)
@@ -1530,7 +1533,7 @@ namespace XRDataProcess
             if (iritime.Length > 0)
             {
                 double etime = ParseTime(iritime[iritime.Length - 1], side);
-                double partial_distance = (iritime.Length % plusenum) * DeltLen;
+                double partial_distance = ((iritime.Length - 1) % plusenum) * DeltLen;
                 double speedval = (etime - stime) > 0 ? (partial_distance / (etime - stime) * 3.6) : 0;
                 swspeed.WriteLine(string.Format("{0} {1}", ++iricnt, speedval));
             }

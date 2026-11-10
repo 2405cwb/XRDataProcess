@@ -239,10 +239,23 @@ namespace XRDataProcess
             var unknown = document.Records.FirstOrDefault(r => string.IsNullOrWhiteSpace(r.RoadCode));
             if (unknown != null) throw new AssetLedgerException(unknown.Location + "：道路编号为空，无法确认所属工程。");
             string code = Code(project._RoadCode);
-            var matches = document.Records.Where(r => Code(r.RoadCode) == code
-                && (string.IsNullOrWhiteSpace(r.District) || r.District.Trim() == (project._District ?? "").Trim())
-                && (r.Direction == 0 || r.Direction == project._Direction)).ToList();
-            if (matches.Count == 0) throw new AssetLedgerException("未匹配道路编号 " + code + "（" + project._District + "）。");
+            var roadRows = document.Records.Where(r => Code(r.RoadCode) == code).ToList();
+            if (roadRows.Count == 0) throw new AssetLedgerException("资产表中未匹配到道路编号 " + code + "。");
+
+            string district = (project._District ?? "").Trim();
+            var districtRows = roadRows.Where(r => string.IsNullOrWhiteSpace(r.District) || r.District.Trim() == district).ToList();
+            if (districtRows.Count == 0)
+            {
+                string assetDistricts = string.Join("、", roadRows.Select(r => r.District.Trim()).Distinct());
+                throw new AssetLedgerException("所属县区不匹配：工程为" + (district.Length == 0 ? "空" : district) + "，资产表为" + assetDistricts + "。");
+            }
+
+            var matches = districtRows.Where(r => r.Direction == 0 || r.Direction == project._Direction).ToList();
+            if (matches.Count == 0)
+            {
+                string direction = project._Direction == 1 ? "上行" : project._Direction == -1 ? "下行" : "未指定";
+                throw new AssetLedgerException("方向不匹配：工程方向为" + direction + "，资产表无对应方向记录。");
+            }
             var invalid = matches.FirstOrDefault(r => !string.IsNullOrEmpty(r.Error) && (r.Start >= r.End || (r.End > start && r.Start < end)));
             if (invalid != null) throw new AssetLedgerException(invalid.Location + "：" + invalid.Error);
             var rows = matches.Where(r => r.End > start && r.Start < end).OrderBy(r => r.Start).ThenBy(r => r.End).ToList();

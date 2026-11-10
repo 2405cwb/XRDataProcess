@@ -15,8 +15,11 @@ namespace XRDataProcess
         public bool NotStarted { get; set; }
         public string SyncSource { get; set; }
         public string GpsSource { get; set; }
+        internal GpsEmergencyPlan EmergencyPlan { get; set; }
+        internal bool TimeMismatchDetected { get; set; }
+        public bool EmergencyUsed { get; set; }
         public List<string> Details { get; private set; } = new List<string>();
-        public string Status => NotStarted ? "未处理" : Success ? (Details.Count > 0 ? "成功（有提示）" : "成功") : "失败";
+        public string Status => NotStarted ? "未处理" : EmergencyUsed && Success ? "成功（应急估算）" : EmergencyPlan != null ? "待确认应急恢复" : Success ? (Details.Count > 0 ? "成功（有提示）" : "成功") : "失败";
         public string Summary => NotStarted ? "用户停止批处理，该工程未开始。" :
             Success ? string.Format("同步来源：{0}；GPS 来源：{1}{2}", SyncSource, GpsSource,
                 Details.Count > 0 ? "。请查看详情中的提示。" : "。") :
@@ -145,10 +148,39 @@ namespace XRDataProcess
                     progress.Value = completed;
                     UpdateSummary(completed, stopRequested ? "正在停止：当前工程已结束。" : "继续处理下一条工程……");
                 }
+                var candidates = results.Where(r => r.EmergencyPlan != null).ToList();
+                if (candidates.Count > 0 && !stopRequested)
+                {
+                    string names = string.Join("\r\n", candidates.Take(8).Select(r => Path.GetFileName(r.ProjectPath)));
+                    if (candidates.Count > 8) names += "\r\n另 " + (candidates.Count - 8) + " 个工程（见结果列表）。";
+                    // 本批次全部检测结束后仅确认一次；默认不执行，授权不跨批次保存。
+                    bool approved = MessageBox.Show(this, "本批次 " + candidates.Count + " 个工程的同步时间与 GPS 时间不重合。\r\n"
+                        + names + "\r\n\r\n是否对以上工程执行应急估算恢复？\r\n"
+                        + "这是应急方案，定位存在估算误差。完成后请核对图像与轨迹，并联系售后检查设备授时模块。\r\n原始 trigger 和 GPS 文件不修改。",
+                        "确认应急恢复", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                    // 应急阶段结果已显示在表格中，暂禁用选择/筛选，避免后台更新详情时并发枚举。
+                    if (approved) { grid.Enabled = false; problemsOnly.Enabled = false; }
+                    foreach (var candidate in candidates)
+                    {
+                        if (!approved || stopRequested)
+                        {
+                            candidate.AddDetail(stopRequested ? "已停止应急恢复，原匹配文件保持不变。" : "未同意应急估算恢复，原匹配文件保持不变。");
+                            candidate.EmergencyPlan = null;
+                            continue;
+                        }
+                        UpdateSummary(completed, "正在应急恢复：" + Path.GetFileName(candidate.ProjectPath));
+                        var project = projects.First(p => p._DataDir.FullName == candidate.ProjectPath);
+                        await project.ApplyEmergencyGpsRecoveryAsync(candidate, true);
+                    }
+                }
+                else foreach (var pending in candidates) { pending.AddDetail("批次已停止，未执行应急恢复。"); pending.EmergencyPlan = null; }
+                FilterChanged(this, EventArgs.Empty);
             }
             finally
             {
                 running = false;
+                grid.Enabled = true;
+                problemsOnly.Enabled = true;
                 stop.Text = "关闭";
                 stop.Enabled = true;
                 export.Enabled = true;

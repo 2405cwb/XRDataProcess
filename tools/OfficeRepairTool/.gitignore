@@ -1,0 +1,6 @@
+/dist/
+/office-repair-test-*/
+/selftest-*.txt
+/*-local*.json
+/ui-*.png
+/main-build.log

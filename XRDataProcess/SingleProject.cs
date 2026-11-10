@@ -9380,7 +9380,7 @@ namespace XRDataProcess
 
 
             //获取触发序号、触发时间和里程
-            string fpath = string.Format("{0}\\{1}Img\\SYN\\trigger.txt", _DataDir.FullName, ImgSource);
+            string fpath = System.IO.Path.Combine(GetGpsSyncFolder(ImgSource), "trigger.txt");
             if (!File.Exists(fpath)) return false;
 
             string[] syntrigstrs = File.ReadAllLines(fpath);
@@ -9515,7 +9515,7 @@ namespace XRDataProcess
                 ReportGpsMatchingIssue(string.Format("{0}同步失败：相机触发记录不足，去重后仅 {1} 条（至少需要 3 条）。文件：{2}", ImgSource == "Road" ? "路面相机" : "景观相机", tempStrs.Count, fpath));
                 return false;
             }
-            string gPath = string.Format("{0}\\{1}Img\\SYN\\gps.txt", _DataDir.FullName, ImgSource);
+            string gPath = System.IO.Path.Combine(GetGpsSyncFolder(ImgSource), "gps.txt");
             #region 20250709 修复由于同步版60未进位导致的bug
             int addTime = 0;
             if (File.Exists(gPath))
@@ -10367,6 +10367,23 @@ namespace XRDataProcess
 
             //查找触发同步里面的utc时间 和 在gps信息里面utc时间的上一时刻和下一时刻
             //开始进行插值
+            if (_gpsMatchingResult != null && GpsEmergencyRecovery.IsTimeMismatch(GPSInfoList, GPSMileList))
+            {
+                // 时间范围完全分离时禁止用首末两点整段外推；只生成候选，等待批次级用户确认。
+                _gpsMatchingResult.TimeMismatchDetected = true;
+                string reason;
+                var plan = GpsEmergencyRecovery.Fit(GPSInfoList, GPSMileList, out reason);
+                _gpsMatchingResult.EmergencyPlan = plan;
+                ReportGpsMatchingIssue("同步时间与 GPS 时间不重合，疑似设备授时异常；请联系售后检查设备模块。");
+                if (plan == null) ReportGpsMatchingIssue(reason);
+                else
+                {
+                    plan.SourceHashes[gps_fname] = GpsEmergencyPlan.Hash(gps_fname);
+                    foreach (var input in _gpsSyncInputs) plan.SourceHashes[input] = GpsEmergencyPlan.Hash(input);
+                    ReportGpsMatchingIssue(string.Format("应急候选：时间偏移 {0:F3} 秒，路程拟合均方根误差 {1:F2} 米，最大误差 {2:F2} 米。须经本批次确认后执行，误差不是最终定位精度。", plan.OffsetSeconds, plan.RmsMeters, plan.MaxMeters));
+                }
+                return false;
+            }
             bool isfind = false;
             List<DataIdx> SynIdx = new List<DataIdx>();
             for (i = 0; i < utc_dmi_len; ++i)
@@ -10484,6 +10501,8 @@ namespace XRDataProcess
                     }
                 }
                 _gpsMatchingResult = null;
+                if (result.EmergencyPlan != null)
+                    result.EmergencyPlan.OriginalOutputs = savedOutputs;
                 this.Cursor = Cursors.Default;
             }
             return result;
@@ -10499,6 +10518,7 @@ namespace XRDataProcess
                 kind == "Rut0" ? @"camera0\trigger.txt" : kind == "Rut1" ? @"camera1\trigger.txt" :
                 kind == "IRI0" ? @"IRIMTD\DAQ0" : @"IRIMTD\DAQ1";
             string sourcePath = System.IO.Path.Combine(_DataDir.FullName, relativePath);
+            if (kind == "Road" || kind == "Street") sourcePath = System.IO.Path.Combine(GetGpsSyncFolder(kind), "trigger.txt");
             if (kind.StartsWith("IRI"))
             {
                 if (!Directory.Exists(sourcePath)) return false;
@@ -10513,6 +10533,7 @@ namespace XRDataProcess
                 if (ok)
                 {
                     result.SyncSource = name;
+                    _gpsSyncInputs = kind.StartsWith("IRI") ? Directory.GetFiles(sourcePath, "*.daq").ToList() : new List<string> { sourcePath };
                     return true;
                 }
                 if (detailCount == result.Details.Count)
@@ -10541,7 +10562,8 @@ namespace XRDataProcess
                 return;
             }
 
-            string[] gpsPaths = { @"GPSModel\gps.txt", "gps.dat", @"RoadImg\SYN\gps.txt", @"StreetImg\SYN\gps.txt",
+            string[] gpsPaths = { @"GPSModel\gps.txt", "gps.dat",
+                System.IO.Path.Combine(GetGpsSyncFolder("Road"), "gps.txt"), System.IO.Path.Combine(GetGpsSyncFolder("Street"), "gps.txt"),
                 @"IRIMTD\SYN0\gps.txt", @"IRIMTD\SYN1\gps.txt", @"camera0\gps.txt", @"camera1\gps.txt" };
             bool anyGpsFile = false;
             bool matched = false;
@@ -10552,7 +10574,11 @@ namespace XRDataProcess
                 anyGpsFile = true;
                 try
                 {
-                    if (!GetGPSMileMapping(gpsFile)) continue;
+                    if (!GetGPSMileMapping(gpsFile))
+                    {
+                        if (result.TimeMismatchDetected) { result.GpsSource = relative; return; }
+                        continue;
+                    }
                     result.GpsSource = relative;
                     matched = true;
                     break;
@@ -11722,20 +11748,10 @@ namespace XRDataProcess
             {
                 if (strs[1].Length == 9 && strs[2].Length > 0 && strs[4].Length > 0 && strs[9].Length > 0 && strs[11].Length > 0)
                 {
-                    try
+                    if (!DateTime.TryParseExact(strs[1], "HHmmss.ff",
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.NoCurrentDateDefault, out _utctime))
                     {
-                        int hour = int.Parse(strs[1].Substring(0, 2));
-                        int minute = int.Parse(strs[1].Substring(2, 2));
-                        double second = double.Parse(strs[1].Substring(4, 5));
-
-                        _utctime = new DateTime();
-                        _utctime = _utctime.AddHours(hour);
-                        _utctime = _utctime.AddMinutes(minute);
-                        _utctime = _utctime.AddSeconds(second);
-                    }
-                    catch
-                    {
-
                         _IsOK = false;
                         return;
                     }
@@ -11812,20 +11828,10 @@ namespace XRDataProcess
 
                 if (strs[1].Length == 9 && strs[3].Length > 0 && strs[5].Length > 0 && strs[2] == "A")
                 {
-                    try
+                    if (!DateTime.TryParseExact(strs[1], "HHmmss.ff",
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.NoCurrentDateDefault, out _utctime))
                     {
-                        int hour = int.Parse(strs[1].Substring(0, 2));
-                        int minute = int.Parse(strs[1].Substring(2, 2));
-                        double second = double.Parse(strs[1].Substring(4, 5));
-
-                        _utctime = new DateTime();
-                        _utctime = _utctime.AddHours(hour);
-                        _utctime = _utctime.AddMinutes(minute);
-                        _utctime = _utctime.AddSeconds(second);
-                    }
-                    catch
-                    {
-
                         _IsOK = false;
                         return;
                     }

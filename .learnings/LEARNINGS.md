@@ -55,3 +55,25 @@ Use ProjectInfo._PlusLength / 1000.0 as the old-device raw interval and interpol
 - **Notes**: Diagnosis corrected with DAQ rising-edge, resample-row, and pulse-distance evidence.
 
 ---
+
+## [LRN-20261029-001] correction Office activation must match installed product
+
+- Priority: high
+- Status: resolved
+- Area: OfficeRepairTool
+
+### Summary
+Current HomeStudent2021Retail was licensed, but the tool used a stale O365HomePrem grace record and blocked usable Excel.
+
+### Details
+Windows PowerShell 5.1 running Office vNextDiag with -File can return null LicenseState when Get-Date overflows while converting the permanent-license date 9999-12-31T23:59:59Z to local time. Never interpret a failed modern query by falling back to unrelated legacy OSPP licensing. Query the installed product identifiers and LicensingNext mode; retain unknown if evidence is incomplete. For complete Provisioned records, calculate validity in UTC without changing licenses or scripts. Licensing evidence must not prevent the independent Excel automation/read-write check.
+
+### Resolution
+Matched current product, prevented legacy fallback for modern licensing, separated grace from unlicensed, added guarded UTC date handling, and removed the license hard stop. Added regressions including the actual HomeStudent2021Retail plus stale O365 scenario. Both architectures passed 23 cases; the local installed suite was verified Licensed.
+
+### Metadata
+- Source: user_feedback
+- Related Files: tools/OfficeRepairTool/LicenseInspector.cs, tools/OfficeRepairTool/RepairService.cs, tools/OfficeRepairTool/SelfTests.cs
+- Tags: office, activation, licensing, powershell, timezone
+
+---
