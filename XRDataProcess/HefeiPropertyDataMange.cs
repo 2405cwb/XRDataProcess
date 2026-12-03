@@ -24,7 +24,7 @@ namespace XRDataProcess
  
     public class HefeiPropertyDataMange
     {
-        static RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        static RoadConfig _RoadConfig => RoadConfig.Current;
         private static MyLogger log = new MyLogger(typeof(HefeiPropertyDataMange));
         private static List<RowRoad> SelectRoads { get; set; }
         /// <summary>

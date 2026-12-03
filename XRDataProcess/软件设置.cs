@@ -300,6 +300,8 @@ namespace XRDataProcess
             _RoadConfig.ImageHeight = int.Parse(imgheight);
             _RoadConfig.RealWidth = double.Parse(realwidth);
             _RoadConfig.RealHeight = double.Parse(realheight);
+            if (_RoadConfig.DetectWidth <= 0 || _RoadConfig.DetectWidth == oldRealWidth)
+                _RoadConfig.DetectWidth = _RoadConfig.RealWidth;
             _Setting.cmop_rows = int.Parse(txb_cmoprow.Text);
             if (_Setting.ParmStyle != StandardParmType.DegreeRoad2018 && _Setting.SelectDrawDis != 1)
             {

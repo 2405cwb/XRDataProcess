@@ -16,7 +16,7 @@ namespace XRDataProcess
     class GlobalExcel
     {
         static XRSetting _Setting = XRSetting.GetInstance();
-        static RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        static RoadConfig _RoadConfig => RoadConfig.Current;
         //
         /// <summary>
         /// 0-沥青，1-水泥，2-砂石
@@ -2035,7 +2035,7 @@ namespace XRDataProcess
                     ImgMilestr = File.ReadAllLines(projectpath + "\\RoadImg\\Camera0\\Road2Mile.txt");
 
                     int temp = 0;
-                    bool tfalg = true;
+                    bool tfalg = RoadConfig.ActiveCalculation == null;
                     foreach (string infostr in ImgMilestr)
                     {
                         string[] s = infostr.Split(' ');
@@ -2348,7 +2348,7 @@ namespace XRDataProcess
             {
                 ImgMilestr = File.ReadAllLines(projectpath + "\\RoadImg\\Camera0\\Road2Mile.txt");
                 int temp = 0;
-                bool tfalg = true;
+                bool tfalg = RoadConfig.ActiveCalculation == null;
                 foreach (string infostr in ImgMilestr)
                 {
                     string[] s = infostr.Split(' ');
@@ -2492,7 +2492,7 @@ namespace XRDataProcess
             {
                 ImgMilestr = File.ReadAllLines(projectpath + "\\RoadImg\\Camera0\\Road2Mile.txt");
                 int temp = 0;
-                bool tfalg = true;
+                bool tfalg = RoadConfig.ActiveCalculation == null;
                 foreach (string infostr in ImgMilestr)
                 {
                     string[] s = infostr.Split(' ');
@@ -2619,7 +2619,7 @@ namespace XRDataProcess
 
             string[] ImgMilestr = File.ReadAllLines(projectpath + "\\RoadImg\\Camera0\\Road2Mile.txt");
             int temp = 0;
-            bool tfalg = true;
+            bool tfalg = RoadConfig.ActiveCalculation == null;
             foreach (string infostr in ImgMilestr)
             {
                 string[] s = infostr.Split(' ');

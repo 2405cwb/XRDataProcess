@@ -24,7 +24,7 @@ namespace XRDataProcess
     //public partial class WinRoadNew : Form
     {
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
         private readonly RuralDiseaseAreaPreview _ruralAreaPreview = new RuralDiseaseAreaPreview();
 
         override public event EventHandler EventUpdateDis;
@@ -142,7 +142,7 @@ namespace XRDataProcess
             }
 
             string imgDir = string.Format("{0}\\RoadImg\\Camera0\\Image_0000", ppath);
-            var timgname = Directory.GetFiles(imgDir, "*.jpg").FirstOrDefault();
+            var timgname = Directory.Exists(imgDir) ? Directory.GetFiles(imgDir, "*.jpg").FirstOrDefault() : null;
 
             if (File.Exists(timgname))
             {
@@ -316,6 +316,11 @@ namespace XRDataProcess
             }
 
             _hasLoadedYuGuangImage = false;
+            if (_RoadConfig.IsSlimPackage && !File.Exists(_ImgName))
+            {
+                pictureBox_road.Image = null;
+                return;
+            }
             int loadedWidth = 0, loadedHeight = 0;
             picPassagewayType = YG_LoadImg(_ImgName, ref loadedWidth, ref loadedHeight);
             if (picPassagewayType != 1 && picPassagewayType != 3)
@@ -657,7 +662,7 @@ namespace XRDataProcess
                 String strline;
                 while ((strline = sr.ReadLine()) != null)
                 {
-                    SmalRectDisease temp = new SmalRectDisease(strline, (int)Math.Round(_ImgPath[_curidx].imgmile));
+                    SmalRectDisease temp = _RoadConfig.InCalculation(() => new SmalRectDisease(strline, (int)Math.Round(_ImgPath[_curidx].imgmile)));
 
 
 
@@ -1795,7 +1800,7 @@ namespace XRDataProcess
 
                     string saveinfo = string.Format("{0} 桩号:{1} {2} {3}", PavementDisease.RoadDiseaseType.ToString(), tempStack,
                         GlobalExcel._RoadTypeStr[_RoadType], dispos);
-                    SmalRectDisease temp = new SmalRectDisease(saveinfo, stacknum);
+                    SmalRectDisease temp = _RoadConfig.InCalculation(() => new SmalRectDisease(saveinfo, stacknum));
 
 
                     if (temp.isDiseaseOK)

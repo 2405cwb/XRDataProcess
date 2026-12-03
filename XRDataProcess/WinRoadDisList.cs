@@ -15,7 +15,7 @@ namespace XRDataProcess
     public partial class WinRoadDisList : Form
     {
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
 
         public event EventHandler EventUpdateDis;
         public event EventHandler EventJump2Dis;
@@ -146,7 +146,7 @@ namespace XRDataProcess
                             SmalRectDisease tdis = null;
                             try
                             {
-                                tdis = new SmalRectDisease(dis, curmile);
+                                tdis = _RoadConfig.InCalculation(() => new SmalRectDisease(dis, curmile));
                                 if (!tdis.isDiseaseOK)
                                 {
                                     continue;
@@ -205,7 +205,7 @@ namespace XRDataProcess
                             Disease tdis = null;
                             try
                             {
-                                tdis = new Disease(dis, curmile);
+                                tdis = _RoadConfig.InCalculation(() => new Disease(dis, curmile));
                             }
                             catch
                             {

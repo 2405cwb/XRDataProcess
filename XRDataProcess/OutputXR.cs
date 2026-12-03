@@ -95,7 +95,7 @@ namespace XRDataProcess
         }
 
         static XRSetting _Setting = XRSetting.GetInstance();
-        static RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        static RoadConfig _RoadConfig => RoadConfig.Current;
         public static List<MilePart> _RoadPart = null;
         public static List<MilePart> _RoadPart10 = null;//整10米桩号分段
         private static double[] _SpeedVal = null;

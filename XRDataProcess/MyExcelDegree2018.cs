@@ -25,7 +25,7 @@ namespace XRDataProcess
     class MyExcelDegree2018
     {
         static XRSetting _Setting = XRSetting.GetInstance();
-        static RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        static RoadConfig _RoadConfig => RoadConfig.Current;
 
         private static double[][][] _RQIGrade;//道路等级 路面材质 等级区间
         private static double[][] _RDIGrade;

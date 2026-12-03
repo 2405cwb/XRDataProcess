@@ -161,7 +161,7 @@ namespace XRDataProcess
 
 
         static XRSetting _Setting = XRSetting.GetInstance();
-        static RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        static RoadConfig _RoadConfig => RoadConfig.Current;
 
         /// <summary>
         /// 加载工程信息

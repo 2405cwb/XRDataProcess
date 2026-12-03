@@ -3,6 +3,8 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
 using XRDataProcess;
 
 class SlimExportTests
@@ -10,6 +12,9 @@ class SlimExportTests
     static int checks;
     static Assembly app;
     static string root;
+    static object sharedConfig;
+    const string GeometryFile = "SlimProjectGeometry.json";
+    const BindingFlags InternalStatic = BindingFlags.NonPublic | BindingFlags.Static;
     static void Check(bool ok, string message) { if (!ok) throw new Exception(message); checks++; }
     static void Reject(Action action, string message)
     {
@@ -38,6 +43,49 @@ class SlimExportTests
         try { return (string)project.GetType().GetMethod("CreateSlimProj").Invoke(project, new object[] { output }); }
         catch (TargetInvocationException ex) { throw ex.InnerException; }
     }
+    static void Configure(int pixels, double width, double height, double detect)
+    {
+        Set(sharedConfig, "ImageWidth", pixels);
+        Set(sharedConfig, "ImageHeight", pixels);
+        Set(sharedConfig, "RealWidth", width);
+        Set(sharedConfig, "RealHeight", height);
+        Set(sharedConfig, "DetectWidth", detect);
+    }
+    static void Set(object value, string field, object next) { value.GetType().GetField(field).SetValue(value, next); }
+    static object Get(object value, string field)
+    {
+        return value.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).GetValue(value);
+    }
+    static object ReadGeometry(string path)
+    {
+        try { return app.GetType("XRDataProcess.SlimProjectGeometry").GetMethod("Read", InternalStatic).Invoke(null, new[] { path, sharedConfig, (object)true }); }
+        catch (TargetInvocationException ex) { throw ex.InnerException; }
+    }
+    static IDisposable GeometryScope(object value)
+    {
+        return (IDisposable)sharedConfig.GetType().GetMethod("UseCalculation", InternalStatic).Invoke(null, new[] { value });
+    }
+    static void WriteImage(string file, int width, int height)
+    {
+        using (var image = new Bitmap(width, height)) image.Save(file, ImageFormat.Jpeg);
+    }
+    static void Matrix(string path, double multiplier)
+    {
+        File.WriteAllText(Path.Combine(path, "CamSetting.ini"), "[RoadConfig]\r\njzorcj=1\r\nwidth=4\r\nheight=2\r\njz_with=4\r\n"
+            + "OriImgWidth=180\r\nBigImgWidth=240\r\nBigImgHeight=160\r\nCutImgX=0\r\nCutImgY=0\r\nqxCutImgWidth=200\r\nqxCutImgHeight=120\r\n");
+        foreach (var file in new[] { "u_d.bin", "v_d.bin", "u_d2.bin", "v_d2.bin" })
+        using (var data = new BinaryWriter(File.Create(Path.Combine(path, file))))
+            for (int y = 0; y < 160; y++)
+                for (int x = 0; x < 240; x++)
+                    data.Write(file[0] == 'u' ? 1 + multiplier * x : 1 + y);
+    }
+    static double MappedWidth(object config)
+    {
+        object transform = Get(config, "CoordinateTransform");
+        var args = new object[] { new Rectangle(10, 10, 8, 6), 0.0, 0.0 };
+        transform.GetType().GetMethod("getHandelCoordRect").Invoke(transform, args);
+        return (double)args[1];
+    }
     static int Main(string[] args)
     {
         try
@@ -48,6 +96,8 @@ class SlimExportTests
                 return File.Exists(file) ? Assembly.LoadFrom(file) : null;
             };
             app = Assembly.LoadFrom(Path.Combine(runtime, "内业数据处理软件.exe"));
+            sharedConfig = app.GetType("XRDataProcess.RoadConfig").GetMethod("GetInstance").Invoke(null, null);
+            Configure(999, 3.2, 2.0, 3.05);
             Check(app.GetType("XRDataProcess.SingleProject").GetMethod("CreateSlimProj").ReturnType == typeof(string), "Build the updated app before running tests");
             string source = Path.Combine(root, "源数据", "工程A");
             string child = Dir(Path.Combine(source, "子目录"));
@@ -67,6 +117,7 @@ class SlimExportTests
             Reject(() => SlimProjectExportPaths.Validate(new[] { source, other }, Path.GetDirectoryName(other)), "上级目录");
             Check(Directory.GetFileSystemEntries(output).Length == 0, "batch preflight created output");
             string camera = Dir(Path.Combine(source, "RoadImg", "Camera0", "Image_0000"));
+            WriteImage(Path.Combine(camera, "000_fixture.jpg"), 160, 120);
             File.WriteAllText(Path.Combine(camera, "disease.txt"), "disease fixture");
             string street = Dir(Path.Combine(source, "StreetImg", "Camera0", "Image_0000"));
             File.WriteAllText(Path.Combine(street, "disease.rbd"), "front disease");
@@ -98,15 +149,50 @@ class SlimExportTests
             foreach (int imageCount in new[] { 0, 3, 5, 12 })
             {
                 string sampledSource = Dir(Path.Combine(root, "sample-source-" + imageCount));
-                string sampleCamera = Dir(Path.Combine(sampledSource, "RoadImg", "Camera0", "Image_0000"));
+                string sampleCamera = Path.Combine(sampledSource, "RoadImg", "Camera0", "Image_0000");
+                if (imageCount > 0) Dir(sampleCamera);
                 for (int i = 0; i < imageCount; ++i)
-                    File.WriteAllText(Path.Combine(sampleCamera, i.ToString("D3") + "_fixture" + (i % 2 == 0 ? ".jpg" : ".JPG")), "image-" + i);
+                    WriteImage(Path.Combine(sampleCamera, i.ToString("D3") + "_fixture" + (i % 2 == 0 ? ".jpg" : ".JPG")), 160, 120);
                 string sampledOutput = Dir(Path.Combine(root, "sample-output-" + imageCount));
                 string sampledTarget = Export(Project(sampledSource), sampledOutput);
                 string[] samples = Directory.GetFiles(sampledTarget, "*.jpg", SearchOption.AllDirectories);
                 Check(samples.Length == 0, "2D simple export must not copy images");
 
             }
+            Check(File.Exists(Path.Combine(target, GeometryFile)), "Geometry marker not exported");
+            var completeA = ReadGeometry(source);
+            var capturedA = ReadGeometry(target);
+            Check((int)Get(capturedA, "ImageWidth") == 160 && (double)Get(capturedA, "DetectWidth") == 3.05, "A package uses batch width and project pixels");
+            Check((double)Get(completeA, "WidthScale") == (double)Get(capturedA, "WidthScale"), "A complete/package scale differs");
+            Configure(777, 7, 6, 5);
+            Check((double)Get(ReadGeometry(target), "DetectWidth") == 3.05, "Package uses local detection width");
+            string matrixA = Dir(Path.Combine(root, "matrix-a"));
+            string matrixB = Dir(Path.Combine(root, "matrix-b"));
+            WriteImage(Path.Combine(Dir(Path.Combine(matrixA, "RoadImg", "Camera0", "Image_0000")), "000_a.jpg"), 200, 120);
+            WriteImage(Path.Combine(Dir(Path.Combine(matrixB, "RoadImg", "Camera0", "Image_0000")), "000_b.jpg"), 220, 140);
+            Matrix(matrixA, 1); Matrix(matrixB, 2);
+            string packageA = Export(Project(matrixA), output);
+            string packageB = Export(Project(matrixB), output);
+            foreach (string file in new[] { "CamSetting.ini", "u_d.bin", "v_d.bin", "u_d2.bin", "v_d2.bin" })
+                Check(File.Exists(Path.Combine(packageB, file)), "Missing calibration file " + file);
+            object geoA = ReadGeometry(packageA), geoB = ReadGeometry(packageB);
+            Check((int)Get(geoB, "ImageWidth") == 220 && (int)Get(geoB, "ImageHeight") == 140, "B pixel dimensions");
+            Check(MappedWidth(geoA) == 8 && MappedWidth(geoB) == 16 && MappedWidth(geoA) == 8, "Matrices leak between projects");
+            Check(MappedWidth(ReadGeometry(matrixB)) == MappedWidth(geoB), "B complete/package calibration differs");
+            Type coordType = app.GetType("XRDataProcess.VillageHandleCoord");
+            using (GeometryScope(geoA))
+            {
+                using (GeometryScope(geoB))
+                    Check(ReferenceEquals(Get(geoB, "CoordinateTransform"), coordType.GetMethod("getInstance", Type.EmptyTypes).Invoke(null, null)), "Report does not use B matrix");
+                Check(ReferenceEquals(Get(geoA, "CoordinateTransform"), coordType.GetMethod("getInstance", Type.EmptyTypes).Invoke(null, null)), "A scope was not restored");
+            }
+            Check((int)Get(sharedConfig, "ImageWidth") == 777, "Report mutated local RoadConfig");
+            File.WriteAllBytes(Path.Combine(packageB, "u_d2.bin"), new byte[8]);
+            Reject(() => ReadGeometry(packageB), "u_d2.bin");
+            File.Delete(Path.Combine(packageA, GeometryFile));
+            Reject(() => ReadGeometry(packageA), "无法确认");
+            File.WriteAllText(Path.Combine(target, GeometryFile), "{broken");
+            Reject(() => ReadGeometry(target), "尺寸配置损坏");
             Console.WriteLine("PASS: " + checks + " checks; actual 2D export, path aliases, batch preflight, copy failures and source protection");
             return 0;
         }

@@ -20,7 +20,7 @@ namespace XRDataProcess
     class MyExcelDegree2001
     {
         static XRSetting _Setting = XRSetting.GetInstance();
-        static RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        static RoadConfig _RoadConfig => RoadConfig.Current;
 
         private static double[] _PCIGrade;
         private static double[] _snRQIGrade;// 等级区间

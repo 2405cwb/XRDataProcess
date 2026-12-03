@@ -10,7 +10,7 @@ namespace XRDataProcess
     public class Disease
     {
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
         VillageHandleCoord _villageHandleCoord = VillageHandleCoord.getInstance();
 
         /// <summary>

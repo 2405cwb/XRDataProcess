@@ -46,7 +46,7 @@ namespace XRDataProcess
         private List<UserSignMsg> _UserSignRecord = null;
 
         private List<StreetDisRecord> _AllDisRecord_RoadBed = null;
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
         private Bitmap firstPicute = null; 
         public WinStreetImg(ProjectInfo pinfo, string ppath)
         {

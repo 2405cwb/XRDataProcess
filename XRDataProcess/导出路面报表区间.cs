@@ -22,6 +22,8 @@ namespace XRDataProcess
         {
             InitializeComponent();
             InitializeAssetOptions(projects);
+            textBox_detectwidth.Enabled = projects == null || projects.Count == 0
+                || projects.Any(project => !SlimProjectGeometry.IsPackage(project._PrjPath));
         }
 
 
@@ -32,8 +34,8 @@ namespace XRDataProcess
                 MessageBox.Show(this, "请至少选择一项报表。", "报表输出");
                 return;
             }
-            double detectWidth;
-            if (!double.TryParse(textBox_detectwidth.Text, out detectWidth) || detectWidth <= 0 || double.IsNaN(detectWidth) || double.IsInfinity(detectWidth))
+            double detectWidth = _RoadConfig.DetectWidth;
+            if (textBox_detectwidth.Enabled && (!double.TryParse(textBox_detectwidth.Text, out detectWidth) || detectWidth <= 0 || double.IsNaN(detectWidth) || double.IsInfinity(detectWidth)))
             {
                 MessageBox.Show(this, "检测路面宽度必须是大于0的米数。", "报表输出");
                 return;
@@ -66,8 +68,11 @@ namespace XRDataProcess
             _Setting.DetectNum = comboBox_DetectNum.Text;
             _Setting.DistrictCode = textBox_DistrictCode.Text;
             _Setting.WriteData();
-            _RoadConfig.DetectWidth = detectWidth;
-            _RoadConfig.WriteData();
+            if (textBox_detectwidth.Enabled)
+            {
+                _RoadConfig.DetectWidth = detectWidth;
+                _RoadConfig.WriteData();
+            }
 
             this.Close();
         }
@@ -100,7 +105,7 @@ namespace XRDataProcess
             comboBox_DetectNum.Text = _Setting.DetectNum;
             textBox_DistrictCode.Text = _Setting.DistrictCode;
 
-            textBox_detectwidth.Text = _RoadConfig.DetectWidth.ToString();
+            textBox_detectwidth.Text = textBox_detectwidth.Enabled ? _RoadConfig.DetectWidth.ToString() : "按工程";
 
             foreach (Control ctl in tableLayoutPanel1.Controls)
             {

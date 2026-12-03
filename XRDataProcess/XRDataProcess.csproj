@@ -727,6 +727,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="SlimProjectExportPaths.cs" />
+    <Compile Include="SlimProjectGeometry.cs" />
     <Compile Include="SingleProject.cs">
       <SubType>Form</SubType>
     </Compile>

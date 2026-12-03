@@ -170,7 +170,7 @@ namespace XRDataProcess
                 cache.Remove(frame); failed.Remove(frame); lastSignature = null;
                 return;
             }
-            var config = RoadConfig.GetInstance();
+            var config = RoadConfig.Current;
             string configKey = string.Join("|", project, direction, small, XRSetting.GetInstance().ParmStyle, RuralDiseaseAreaRule.Gap(small), config.WidthScale, config.HeightScale, config.DetectWidth, config.ImageWidth, config.ImageHeight, config.PartWidthNum, config.PartHeightNum);
             if (configuration != configKey || imageSource != images || sortedFrames == null || sortedFrames.Length != images.Count)
             {
@@ -240,7 +240,7 @@ namespace XRDataProcess
                 string file = project + "\\RoadImg\\Camera0" + images[index].imgpath + (small ? "_PartClass.txt" : ".txt");
                 if (File.Exists(file))
                 {
-                    var config = RoadConfig.GetInstance();
+                    var config = RoadConfig.Current;
                     foreach (string line in File.ReadLines(file))
                     {
                         if (!line.Contains("露骨") && !line.Contains("松散")) continue;

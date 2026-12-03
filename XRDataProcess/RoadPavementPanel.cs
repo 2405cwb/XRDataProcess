@@ -15,7 +15,7 @@ namespace RuralPavementDetect
     public partial class RoadPavementPanel : Form
     {
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
 
         public String RoadDiseaseType = "";
         public String RoadDiseaseRemarks = "";

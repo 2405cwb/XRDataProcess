@@ -66,7 +66,7 @@ namespace XRDataProcess
         static extern bool calcuCelerator(string savePath);
 
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig => RoadConfig.Current;
         // 放在 SingleProject 类内部、任何方法之外
         private const string _layoutFileName =
      "SingleLayout_v2.xml";
@@ -847,6 +847,23 @@ namespace XRDataProcess
         /// </summary>
         private bool LoadProjInfo()
         {
+            bool isPackage = SlimProjectGeometry.IsPackage(_DataDir.FullName);
+            RoadConfig geometry;
+            try
+            {
+                geometry = SlimProjectGeometry.Read(_DataDir.FullName, RoadConfig.Current, _Setting.SelectDrawDis == 1);
+            }
+            catch (IOException ex)
+            {
+                if (!isPackage) return LoadProjInfoCore(); // 老工程仍可查看，出表时另行校验几何。
+                MessageBox.Show(this, ex.Message, "简易工程", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            using (RoadConfig.UseCalculation(geometry)) return LoadProjInfoCore();
+        }
+
+        private bool LoadProjInfoCore()
+        {
             CheckSetting();
             this.Cursor = System.Windows.Forms.Cursors.WaitCursor;
 
@@ -873,12 +890,10 @@ namespace XRDataProcess
 
             if (Directory.Exists(_DataDir.FullName + "\\RoadImg\\Camera0") && _ProjectInfo._HasInitialRoadType)
             {
-                Image2Mile("Road", 0, _ProjectInfo._RoadImgDis, "jpg");
-
-
-                if (_Setting.IsRename)
+                if (!_RoadConfig.IsSlimPackage)
                 {
-                    ChangeImageName("Road", 0);
+                    Image2Mile("Road", 0, _ProjectInfo._RoadImgDis, "jpg");
+                    if (_Setting.IsRename) ChangeImageName("Road", 0);
                 }
 
 
@@ -1075,7 +1090,7 @@ namespace XRDataProcess
                 return false;
             }
 
-            if (Directory.Exists(_DataDir.FullName + "\\RoadImg\\Camera0"))
+            if (!_RoadConfig.IsSlimPackage && Directory.Exists(_DataDir.FullName + "\\RoadImg\\Camera0"))
             {
                 Image2Mile("Road", 0, _ProjectInfo._RoadImgDis, "jpg");
                 if (_Setting.IsRename)
@@ -8760,6 +8775,12 @@ namespace XRDataProcess
         /// <param name="IsOutputxls">是否输出该指标，数组</param>
         public void GenerateExcel(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls, LaneProjectClass laneinfo = null)
         {
+            using (RoadConfig.UseCalculation(SlimProjectGeometry.Read(_DataDir.FullName, RoadConfig.Current, _Setting.SelectDrawDis == 1)))
+                GenerateExcelCore(excelApp, xlspath, xlslen, IsOutputxls, laneinfo);
+        }
+
+        private void GenerateExcelCore(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls, LaneProjectClass laneinfo)
+        {
             _shownReportDataIssueSignatures.Clear();
             if (!LoadProjInfoData()) return;
 
@@ -10923,12 +10944,18 @@ namespace XRDataProcess
         //生成简易文档
         public string CreateSlimProj(string newPath)
         {
+            return CreateSlimProj(newPath, RoadConfig.GetInstance().Copy());
+        }
+
+        internal string CreateSlimProj(string newPath, RoadConfig batchGeometry)
+        {
             SlimProjectExportPaths.Validate(new[] { _DataDir.FullName }, newPath);
             string target = System.IO.Path.Combine(newPath, _DataDir.Name);
             string staging = target + ".building-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             try
             {
                 CreateSlimProjFiles(staging);
+                SlimProjectGeometry.Write(_DataDir.FullName, staging, batchGeometry, _Setting.SelectDrawDis == 1);
                 Directory.Move(staging, target);
                 return target;
             }
@@ -10987,6 +11014,7 @@ namespace XRDataProcess
             fnames.Add(@"\StreetImg\Camera0\Street2Mile.txt");
             fnames.Add(@"\StreetImg\Camera1\Street2Mile.txt");
             fnames.Add(@"\CamSetting.ini");
+            fnames.AddRange(SlimProjectGeometry.CalibrationFiles.Select(name => @"\" + name));
             fnames.Add(@"\mirroredSetting.ini");
             fnames.Add(@"\RoadImg\LineCamValidArea.ini");
             fnames.Add(@"\RoadImg\Camera0\LineCamSetting.ini");

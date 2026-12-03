@@ -16,7 +16,7 @@ namespace RuralPavementDetect
     public partial class RoadPavement2001 : Form
     {
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
 
         /// <summary>
         /// 路面类型，0-沥青，1-水泥

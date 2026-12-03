@@ -5,6 +5,7 @@ using System.Text;
 using System.IO;
 using System.Windows.Forms;
 using System.Drawing;
+using Framework.Other;
 
 namespace XRDataProcess
 {
@@ -13,20 +14,14 @@ namespace XRDataProcess
     /// </summary>
      class VillageHandleCoord
     {
-        private static int OriImgWidth  =0;
-        private static int OriImgHeight =0;
-        private static int BigImgWidth  =0;
-        private static int BigImgHeight =0;
-        private static int CutImgX      =0;
-        private static int CutImgY      =0;
-        private static int CutImgWidth  =0;
-        private static int CutImgHeight =0;
-        private static int ImgQuality   =0;
-        private static double QxCutImgWidth = 0;
-        private static double QxCutImgHeight = 0;
-        private static double[,] Mat_U  =null;
-        private static double[,] Mat_V  =null;
-        private static double widthScale = 0;
+        private int BigImgWidth  =0;
+        private int BigImgHeight =0;
+        private int CutImgX      =0;
+        private int CutImgY      =0;
+        private double QxCutImgWidth = 0;
+        private double QxCutImgHeight = 0;
+        private double[,] Mat_U  =null;
+        private double[,] Mat_V  =null;
         private bool _isjz = true;
 
         /// <summary>
@@ -59,7 +54,39 @@ namespace XRDataProcess
         /// <returns></returns>
         public static VillageHandleCoord getInstance()
         {
-            return _HightVillageHandleCoord;
+            var current = RoadConfig.ActiveCalculation;
+            return current != null ? current.CoordinateTransform : _HightVillageHandleCoord;
+        }
+
+        internal static VillageHandleCoord LoadMatrix(string path)
+        {
+            ValidateFiles(path);
+            try { return new VillageHandleCoord(false, path); }
+            catch (FormatException ex) { throw new IOException("CamSetting.ini 的矫正参数无效。", ex); }
+            catch (OverflowException ex) { throw new IOException("CamSetting.ini 的矫正参数超出范围。", ex); }
+        }
+
+        internal static void ValidateFiles(string path)
+        {
+            string parameterFile = Path.Combine(path, "CamSetting.ini");
+            if (!File.Exists(parameterFile)) throw new IOException("缺少 CamSetting.ini。");
+            var ini = new IniFiles(parameterFile);
+            int width = ini.ReadInteger("RoadConfig", "BigImgWidth", 0);
+            int height = ini.ReadInteger("RoadConfig", "BigImgHeight", 0);
+            int x = ini.ReadInteger("RoadConfig", "CutImgX", -1);
+            int y = ini.ReadInteger("RoadConfig", "CutImgY", -1);
+            double cutWidth = ini.ReadDouble("RoadConfig", "qxCutImgWidth", 0);
+            double cutHeight = ini.ReadDouble("RoadConfig", "qxCutImgHeight", 0);
+            long pixels = (long)width * height;
+            if (width <= 0 || height <= 0 || pixels > int.MaxValue || x < 0 || x >= width || y < 0 || y >= height
+                || !(cutWidth > 0) || !(cutHeight > 0) || double.IsInfinity(cutWidth) || double.IsInfinity(cutHeight))
+                throw new IOException("CamSetting.ini 的矫正矩阵参数无效。");
+            foreach (string file in new[] { "u_d2.bin", "v_d2.bin" })
+            {
+                var matrix = new FileInfo(Path.Combine(path, file));
+                if (!matrix.Exists || matrix.Length != pixels * sizeof(double))
+                    throw new IOException(file + " 缺失或与矫正矩阵尺寸不符，请检查原始工程。");
+            }
         }
         /// <summary>
         /// 仅当返回false是代表为仅裁剪  需要进行矩阵变换
@@ -90,10 +117,10 @@ namespace XRDataProcess
             hight = ((Math.Abs(p3.Y - p1.Y) + Math.Abs(p4.Y - p2.Y)) / 2);
 
         }
-        private static Point p1;
-        private static Point p2;
-        private static Point p3;
-        private static Point p4;
+        private Point p1;
+        private Point p2;
+        private Point p3;
+        private Point p4;
       
         private void handle(ref Point p1)
         {
@@ -150,51 +177,13 @@ namespace XRDataProcess
         /// <param name="path"></param>
         private void init(string path)
         {
-            using (StreamReader sr = new StreamReader(Path.Combine(path,"CamSetting.ini")))
-            {
-                while (!sr.EndOfStream)
-                {
-                    string str = sr.ReadLine();
-                    string[] strs = str.Split('=');
-                    switch (strs.First())
-                    {
-                        case "OriImgWidth":
-                            OriImgWidth = int.Parse(strs.Last());
-                            break;
-                        case "OriImgHeight":
-                            OriImgHeight = int.Parse(strs.Last());
-                            break;
-                        case "BigImgWidth":
-                            BigImgWidth = int.Parse(strs.Last());
-                            break;
-                        case "BigImgHeight":
-                            BigImgHeight = int.Parse(strs.Last());
-                            break;
-                        case "CutImgX":
-                            CutImgX = int.Parse(strs.Last());
-                            break;
-                        case "CutImgY":
-                            CutImgY = int.Parse(strs.Last());
-                            break;
-                        case "CutImgWidth":
-                            CutImgWidth = int.Parse(strs.Last());
-                            break;
-                        case "qxCutImgWidth":
-                            QxCutImgWidth = double.Parse(strs.Last());
-                            break;
-                        case "qxCutImgHeight":
-                           QxCutImgHeight = double.Parse(strs.Last());
-                            break;
-                        case "CutImgHeight":
-                            CutImgHeight = int.Parse(strs.Last());
-                            break;
-                        case "ImgQuality":
-                            ImgQuality = int.Parse(strs.Last());
-                            break;
-                    }
-                }
-            }
-      
+            var ini = new IniFiles(Path.Combine(path, "CamSetting.ini"));
+            BigImgWidth = ini.ReadInteger("RoadConfig", "BigImgWidth", 0);
+            BigImgHeight = ini.ReadInteger("RoadConfig", "BigImgHeight", 0);
+            CutImgX = ini.ReadInteger("RoadConfig", "CutImgX", 0);
+            CutImgY = ini.ReadInteger("RoadConfig", "CutImgY", 0);
+            QxCutImgWidth = ini.ReadDouble("RoadConfig", "qxCutImgWidth", 0);
+            QxCutImgHeight = ini.ReadDouble("RoadConfig", "qxCutImgHeight", 0);
             initExtracted(out Mat_U, out Mat_V);
             using (var stream = File.Open(Path.Combine(path,"u_d2.bin"), FileMode.Open))
             {

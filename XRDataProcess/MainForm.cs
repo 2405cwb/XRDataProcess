@@ -659,9 +659,6 @@ namespace XRDataProcess
                 projects = GetAllProjectPath(selectPath);
                 foreach (DirectoryInfo dir in projects)
                 {
-                    handelVillagePara(dir.FullName);
-
-
                     var daqFiles = dir.GetFiles("*.daq");
                     if (daqFiles.Length > 0)
                     {
@@ -671,7 +668,6 @@ namespace XRDataProcess
                     {
                         _Setting.isGDIriCalculate = false;
                     }
-                    _RoadConfig.ReadData();
                     try
                     {
                         SingleProject proj = new SingleProject(dir);
@@ -1368,14 +1364,14 @@ namespace XRDataProcess
         }
       
 
-        private void GenerateRoadReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets)
+        private void GenerateRoadReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets, LaneProjectClass lane = null)
         {
             bool oldAssetTemplate = _Setting.hefeiOutExcel2;
             try
             {
                 using (AssetLedgerService.SegmentationScope(useAssets))
                 {
-                    project.GenerateExcel(excel, output, intervals, _Setting.IsExcel);
+                    project.GenerateExcel(excel, output, intervals, lane == null ? _Setting.IsExcel : null, lane);
                     if (useAssets) AssetLedgerService.WriteReportAudit(project._ProjectInfo, output);
                 }
             }
@@ -6224,6 +6220,7 @@ namespace XRDataProcess
                         };
 
                         bool flag = true;
+                        var reportErrors = new List<string>();
                         foreach (RoadPartProjectClass troadpart in treport.m_roadpartlist)
                         {
                             foreach (LaneProjectClass tlane in troadpart.m_lanelist)
@@ -6249,7 +6246,7 @@ namespace XRDataProcess
                                         {
                                             Directory.CreateDirectory(xlspath);
                                         }
-                                        proj.GenerateExcel(excelApp, xlspath, null, null, tlane);
+                                        GenerateRoadReportChecked(proj, excelApp, xlspath, null, reportErrors, false, tlane);
                                     }
                                 }
                             }
@@ -6259,7 +6256,7 @@ namespace XRDataProcess
                         System.GC.Collect(generation);//垃圾回收
                         System.GC.WaitForPendingFinalizers();
                         excelApp.Quit();
-                        MessageBox.Show("导出车道报表完成！");
+                        MessageBox.Show(reportErrors.Count == 0 ? "导出车道报表完成！" : "部分工程出表失败：\r\n" + string.Join("\r\n", reportErrors));
                     }
                 }
             }
@@ -7143,6 +7140,7 @@ namespace XRDataProcess
 
             var completed = new List<string>();
             var failures = new List<string>();
+            RoadConfig batchGeometry = _RoadConfig.Copy();
             using (var progress = new Form())
             {
                 progress.Text = title;
@@ -7168,7 +7166,7 @@ namespace XRDataProcess
                             + "\r\n输出目录：" + outputDirectory + "\r\n请等待导出完成。";
                         try
                         {
-                            string target = await System.Threading.Tasks.Task.Run(() => project.CreateSlimProj(outputDirectory));
+                            string target = await System.Threading.Tasks.Task.Run(() => project.CreateSlimProj(outputDirectory, batchGeometry));
                             completed.Add(target);
                         }
                         catch (Exception ex)
@@ -7388,6 +7386,7 @@ namespace XRDataProcess
                 };
 
                 string outdirpath = null;
+                var reportErrors = new List<string>();
                 foreach (SingleProject proj in _Projects)
                 {
 
@@ -7408,11 +7407,11 @@ namespace XRDataProcess
                         }
                     }
 
-                    proj.GenerateExcel(excelApp, outdirpath, null, _Setting.IsExcel);
+                    GenerateRoadReportChecked(proj, excelApp, outdirpath, null, reportErrors, false);
                 }
 
                 excelApp.Quit();
-                MessageBox.Show("导出报表完成！");
+                MessageBox.Show(reportErrors.Count == 0 ? "导出报表完成！" : "部分工程出表失败：\r\n" + string.Join("\r\n", reportErrors));
             }
 
 

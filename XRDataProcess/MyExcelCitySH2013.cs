@@ -17,7 +17,7 @@ namespace XRDataProcess
     class MyExcelCitySH2013
     {
         static XRSetting _Setting = XRSetting.GetInstance();
-        static RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        static RoadConfig _RoadConfig => RoadConfig.Current;
 
         public static double[][] _RQIGrade;//道路等级 等级区间
         private static double[][] _RDIGrade;
@@ -2009,7 +2009,7 @@ namespace XRDataProcess
             }
             obj_laneinfo[rowidx++, 0] = laneinfo.m_lane.m_carwaytype;
 
-            if (Convert.ToDouble(laneinfo.m_lane.m_width) > 0)
+            if (!_RoadConfig.IsSlimPackage && Convert.ToDouble(laneinfo.m_lane.m_width) > 0)
             {
                 _RoadConfig.DetectWidth = Convert.ToDouble(laneinfo.m_lane.m_width);
             }

@@ -8,10 +8,9 @@ namespace XRDataProcess
     class SmalRectDisease
     {
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
         VillageHandleCoord _VillageHandleCoord = VillageHandleCoord.getInstance();
         //记录所有病害的矩形框信息
-        private static List<PartRectInfo> PartRectInfos = new List<PartRectInfo>();
         /// <summary>
         /// 病害的位置，多个小矩形的编号
         /// </summary>
@@ -67,19 +66,6 @@ namespace XRDataProcess
 
         public SmalRectDisease()
         {
-            if (_VillageHandleCoord!=null)
-            {
-                if (!_VillageHandleCoord.Isjz)
-                {
-                    if (PartRectInfos.Count <= 0)
-                    {
-                        initPartRectInfo();
-                    }
-                }
-            }
-               
-                
-            
         }
        
             
@@ -88,45 +74,20 @@ namespace XRDataProcess
             
             isDiseaseOK = true;
             m_mile = mile;
-            if (_VillageHandleCoord!=null)
-            {
-                if (!_VillageHandleCoord.Isjz)
-                {
-                    if (PartRectInfos.Count <= 0)
-                    {
-                        initPartRectInfo();
-                    }
-                }
-            }
           
             SetDisInfoValFromTXT(line);
 
             
         }
 
-        private void initPartRectInfo()
+        private Rectangle GetCellRectangle(int index)
         {
-            int len = _RoadConfig.PartWidthNum * _RoadConfig.PartHeightNum;
-            for (int i = 0; i < len; ++i)
-            {
-                PartRectInfos.Add(new PartRectInfo(i, new Rectangle()));
-            }
-            //添加rect
-            _RoadConfig.PartImgWidth = (int)(_RoadConfig.ImageWidth * 1.0 / _RoadConfig.PartWidthNum);
-            _RoadConfig.PartImgHeight = (int)(_RoadConfig.ImageHeight * 1.0 / _RoadConfig.PartHeightNum);
-
-            for (int i = 0; i < _RoadConfig.PartHeightNum; ++i)
-            {
-                for (int j = 0; j < _RoadConfig.PartWidthNum; ++j)
-                {
-                    Rectangle timgrect = new Rectangle(j * _RoadConfig.PartImgWidth, i * _RoadConfig.PartImgHeight, _RoadConfig.PartImgWidth, _RoadConfig.PartImgHeight);
-                    //从图像坐标系转换到控件坐标系
-                    //Rectangle tpicrect = Img2Box(timgrect, RoadImgRect.Width, RoadImgRect.Height, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight);
-                    PartRectInfos[i * _RoadConfig.PartWidthNum + j].SetRect(timgrect);
-                }
-            }
-
-
+            int columns = _RoadConfig.PartWidthNum;
+            if (columns <= 0 || index < 0 || index / columns >= _RoadConfig.PartHeightNum)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            int width = _RoadConfig.ImageWidth / columns;
+            int height = _RoadConfig.ImageHeight / _RoadConfig.PartHeightNum;
+            return new Rectangle(index % columns * width, index / columns * height, width, height);
         }
         public void SetDisInfoValFromTXT(String line)
         {
@@ -171,7 +132,7 @@ namespace XRDataProcess
                         double tempArea = 0;
                         foreach (int idx in rectarry)
                         {
-                            Rectangle rect = PartRectInfos[idx].GetRect();
+                            Rectangle rect = GetCellRectangle(idx);
                             double width_ = 0;
                             double hight_ = 0;
                             _VillageHandleCoord.getHandelCoordRect(rect, ref width_, ref hight_);

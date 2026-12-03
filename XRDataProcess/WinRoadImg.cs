@@ -22,7 +22,7 @@ namespace XRDataProcess
     //public partial class WinRoadImg : Form
     {
         XRSetting _Setting = XRSetting.GetInstance();
-        RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        RoadConfig _RoadConfig = RoadConfig.Current;
         private readonly RuralDiseaseAreaPreview _ruralAreaPreview = new RuralDiseaseAreaPreview();
         override public event EventHandler EventUpdateDis;
         override public event EventHandler EventChangeType;
@@ -138,7 +138,7 @@ namespace XRDataProcess
             _ImgPath = new List<MyImgMile>();
 
             string imgDir = string.Format("{0}\\RoadImg\\Camera0\\Image_0000", ppath);
-            var timgname = Directory.GetFiles(imgDir, "*.jpg").FirstOrDefault();
+            var timgname = Directory.Exists(imgDir) ? Directory.GetFiles(imgDir, "*.jpg").FirstOrDefault() : null;
 
             if (File.Exists(timgname))
             {
@@ -293,6 +293,11 @@ namespace XRDataProcess
             }
 
             _hasLoadedYuGuangImage = false;
+            if (_RoadConfig.IsSlimPackage && !File.Exists(_ImgName))
+            {
+                pictureBox_road.Image = null;
+                return;
+            }
             int loadedWidth = 0, loadedHeight = 0;
             picPassagewayType = YG_LoadImg(_ImgName, ref loadedWidth, ref loadedHeight);
             if (picPassagewayType != 1 && picPassagewayType != 3)
@@ -574,7 +579,7 @@ namespace XRDataProcess
                 String strline;
                 while ((strline = sr.ReadLine()) != null)
                 {
-                    Disease temp = new Disease(strline, (int)Math.Round(_ImgPath[_curidx].imgmile));
+                    Disease temp = _RoadConfig.InCalculation(() => new Disease(strline, (int)Math.Round(_ImgPath[_curidx].imgmile)));
                     String[] s = strline.Split(' ');
 
                     if (s.Length <= 3)
@@ -1290,7 +1295,7 @@ namespace XRDataProcess
             Rectangle curimgrect = Box2Img(currRect, pictureBox_road.Width, pictureBox_road.Height, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight);
             string rectInfotemp = string.Format("{0} {1} {2} {3} {4} 桩号:{5} {6}", curimgrect.X, curimgrect.Y, curimgrect.Width, curimgrect.Height,
                 RoadDiseaseType, tempStack, GlobalExcel._RoadTypeStr[roadType]);
-            Disease temp = new Disease(rectInfotemp, stacknum);
+            Disease temp = _RoadConfig.InCalculation(() => new Disease(rectInfotemp, stacknum));
             DisInfoList.Add(temp);
             rectList.Add(currRect);
 
@@ -1357,7 +1362,7 @@ namespace XRDataProcess
             Rectangle trect = Box2Img(currRect, pictureBox_road.Width, pictureBox_road.Height, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight);
             rectInfotemp = string.Format("{0} {1} {2} {3} {4} 桩号:{5} {6}", trect.X, trect.Y, trect.Width, trect.Height,
                 DisInfoList[currRectIndex].GetRectInfoStr().Split('\n')[0].Replace(":", ""), tempStack, GlobalExcel._RoadTypeStr[_RoadType]);
-            updatatemp = new Disease(rectInfotemp, stacknum);
+            updatatemp = _RoadConfig.InCalculation(() => new Disease(rectInfotemp, stacknum));
             DisInfoList[currRectIndex] = updatatemp;
             rectList[currRectIndex] = Img2Box(DisInfoList[currRectIndex].rect, RoadImgRect.Width, RoadImgRect.Height, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight);
 
@@ -1780,7 +1785,7 @@ namespace XRDataProcess
                     PavementDisease.RoadDiseaseType, tempStack,
                     GlobalExcel._RoadTypeStr[_RoadType],
                     PavementDisease.RoadDiseaseRemarks);
-                Disease tempDi = new Disease(rectInfotemp, stacknum);
+                Disease tempDi = _RoadConfig.InCalculation(() => new Disease(rectInfotemp, stacknum));
 
 
                 if (!tempDi.RoadDisType.Contains("破碎板") && !tempDi.RoadDisType.Contains("松散") && !tempDi.RoadDisType.Contains("露骨"))
@@ -1801,7 +1806,7 @@ namespace XRDataProcess
                 }
 
 
-                 Disease temp = new Disease(rectInfotemp, stacknum);
+                 Disease temp = _RoadConfig.InCalculation(() => new Disease(rectInfotemp, stacknum));
 
 
                 DisInfoList.Add(temp);
@@ -1870,7 +1875,7 @@ namespace XRDataProcess
                 Rectangle curimgrect = Box2Img(currRect, pictureBox_road.Width, pictureBox_road.Height, _RoadConfig.ImageWidth, _RoadConfig.ImageHeight);
                 string rectInfotemp = string.Format("{0} {1} {2} {3} {4} 桩号:{5} {6}", curimgrect.X, curimgrect.Y, curimgrect.Width, curimgrect.Height,
                     PavementDisease.RoadDiseaseType.ToString(), tempStack, GlobalExcel._RoadTypeStr[_RoadType]);
-                Disease temp = new Disease(rectInfotemp, stacknum);
+                Disease temp = _RoadConfig.InCalculation(() => new Disease(rectInfotemp, stacknum));
                 DisInfoList.Add(temp);
                 rectList.Add(currRect);
 

@@ -10,6 +10,36 @@ namespace XRDataProcess
         private RoadConfig() { }
 
         private static RoadConfig singleInstance = null;
+        private static readonly System.Threading.AsyncLocal<RoadConfig> calculation = new System.Threading.AsyncLocal<RoadConfig>();
+        internal static RoadConfig ActiveCalculation => calculation.Value;
+        internal static RoadConfig Current => calculation.Value ?? singleInstance;
+        internal VillageHandleCoord CoordinateTransform;
+        internal bool IsSlimPackage;
+
+        internal RoadConfig Copy()
+        {
+            return (RoadConfig)MemberwiseClone();
+        }
+
+        internal static IDisposable UseCalculation(RoadConfig config)
+        {
+            var scope = new CalculationScope(calculation.Value);
+            calculation.Value = config;
+            return scope;
+        }
+
+        internal T InCalculation<T>(Func<T> action)
+        {
+            using (UseCalculation(this)) return action();
+        }
+
+        private sealed class CalculationScope : IDisposable
+        {
+            private readonly RoadConfig previous;
+            internal CalculationScope(RoadConfig previous) { this.previous = previous; }
+            public void Dispose() { calculation.Value = previous; }
+        }
+
         public static RoadConfig GetInstance()
         {
             return singleInstance;
@@ -100,7 +130,7 @@ namespace XRDataProcess
                 inisetting.WriteInteger("ImageInfo", "ImageHeight", ImageHeight);
                 inisetting.WriteDouble("ImageInfo", "RealWidth", RealWidth);
                 inisetting.WriteDouble("ImageInfo", "RealHeight", RealHeight);
-                inisetting.WriteDouble("ImageInfo", "DetectWidth", RealWidth); // 保持原逻辑
+                inisetting.WriteDouble("ImageInfo", "DetectWidth", DetectWidth);
             }
             catch (Exception ex)
             {
