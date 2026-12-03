@@ -18,6 +18,8 @@ namespace XRDataProcess
             public int ImageWidth, ImageHeight, PartWidthNum, PartHeightNum, PartImgWidth, PartImgHeight;
             public double RealWidth, RealHeight, DetectWidth, WidthScale, HeightScale;
             public bool NeedsMatrix;
+            [JsonIgnore]
+            public bool HasCameraCalibration;
         }
 
         internal static bool IsPackage(string path) => File.Exists(Path.Combine(path, FileName));
@@ -34,6 +36,24 @@ namespace XRDataProcess
         {
             var geometry = Resolve(source, batch, smallCells);
             var output = batch.Copy();
+            ApplyGeometry(output, geometry);
+            output.IsSlimPackage = IsPackage(source);
+            output.CoordinateTransform = geometry.NeedsMatrix ? VillageHandleCoord.LoadMatrix(source) : null;
+            return output;
+        }
+
+        internal static bool TryApplyFullProjectDefaults(string source, RoadConfig defaults, bool smallCells)
+        {
+            if (IsPackage(source) || !Directory.Exists(Path.Combine(source, "RoadImg", "Camera0"))) return false;
+            var geometry = Resolve(source, defaults, smallCells);
+            // 恢复完整工程导入时的检测宽度默认值，报表窗口仍可统一设置本批宽度。
+            if (geometry.HasCameraCalibration) geometry.DetectWidth = geometry.RealWidth;
+            ApplyGeometry(defaults, geometry);
+            return true;
+        }
+
+        private static void ApplyGeometry(RoadConfig output, Geometry geometry)
+        {
             output.ImageWidth = geometry.ImageWidth;
             output.ImageHeight = geometry.ImageHeight;
             output.RealWidth = geometry.RealWidth;
@@ -45,9 +65,6 @@ namespace XRDataProcess
             output.PartHeightNum = geometry.PartHeightNum;
             output.PartImgWidth = geometry.PartImgWidth;
             output.PartImgHeight = geometry.PartImgHeight;
-            output.IsSlimPackage = IsPackage(source);
-            output.CoordinateTransform = geometry.NeedsMatrix ? VillageHandleCoord.LoadMatrix(source) : null;
-            return output;
         }
 
         private static Geometry Resolve(string source, RoadConfig batch, bool smallCells)
@@ -71,6 +88,7 @@ namespace XRDataProcess
 
             double width = batch.RealWidth, height = batch.RealHeight;
             bool matrix = false;
+            bool hasCameraCalibration = false;
             string calibration = Path.Combine(source, "CamSetting.ini");
             if (File.Exists(calibration) && !size.IsEmpty)
             {
@@ -89,13 +107,14 @@ namespace XRDataProcess
                     width = Positive(correctedWidth) ? correctedWidth : Math.Round(size.Width * calibratedWidth / cutWidth, 2);
                     height = calibratedHeight;
                     matrix = mode != 0;
+                    hasCameraCalibration = true;
                 }
             }
             var geometry = new Geometry
             {
                 Version = 1, ImageWidth = size.Width, ImageHeight = size.Height,
                 RealWidth = width, RealHeight = height, DetectWidth = batch.DetectWidth,
-                NeedsMatrix = matrix
+                NeedsMatrix = matrix, HasCameraCalibration = hasCameraCalibration
             };
             if (Positive(width) && Positive(height) && width < int.MaxValue / 10.0 && height < int.MaxValue / 10.0)
             {

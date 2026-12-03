@@ -65,6 +65,12 @@ class SlimExportTests
     {
         return (IDisposable)sharedConfig.GetType().GetMethod("UseCalculation", InternalStatic).Invoke(null, new[] { value });
     }
+    static bool ApplyFullProjectDefaults(string path)
+    {
+        var method = app.GetType("XRDataProcess.SlimProjectGeometry").GetMethod("TryApplyFullProjectDefaults", InternalStatic);
+        Check(method != null, "Full-project import does not refresh report defaults");
+        return (bool)method.Invoke(null, new[] { path, sharedConfig, (object)true });
+    }
     static void WriteImage(string file, int width, int height)
     {
         using (var image = new Bitmap(width, height)) image.Save(file, ImageFormat.Jpeg);
@@ -179,6 +185,16 @@ class SlimExportTests
             Check((int)Get(geoB, "ImageWidth") == 220 && (int)Get(geoB, "ImageHeight") == 140, "B pixel dimensions");
             Check(MappedWidth(geoA) == 8 && MappedWidth(geoB) == 16 && MappedWidth(geoA) == 8, "Matrices leak between projects");
             Check(MappedWidth(ReadGeometry(matrixB)) == MappedWidth(geoB), "B complete/package calibration differs");
+            Check(ApplyFullProjectDefaults(matrixB), "B full-project defaults not applied");
+            Check((int)Get(sharedConfig, "ImageWidth") == 220 && (int)Get(sharedConfig, "ImageHeight") == 140,
+                "Import did not refresh full-project image size");
+            Check((double)Get(sharedConfig, "RealWidth") == 4.0 && (double)Get(sharedConfig, "DetectWidth") == 4.0,
+                "Import did not refresh full-project calibrated and report widths");
+            Check(!ApplyFullProjectDefaults(packageA) && (int)Get(sharedConfig, "ImageWidth") == 220,
+                "Slim import changed full-project defaults");
+            Check((double)Get(ReadGeometry(packageA), "DetectWidth") == 5.0,
+                "Full-project import changed the width used by a slim package");
+            Configure(777, 7, 6, 5);
             Type coordType = app.GetType("XRDataProcess.VillageHandleCoord");
             using (GeometryScope(geoA))
             {

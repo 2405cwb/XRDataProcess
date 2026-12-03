@@ -672,6 +672,18 @@ namespace XRDataProcess
                     {
                         SingleProject proj = new SingleProject(dir);
                         _Projects.Add(proj);
+                        try
+                        {
+                            SlimProjectGeometry.TryApplyFullProjectDefaults(dir.FullName, _RoadConfig, _Setting.SelectDrawDis == 1);
+                        }
+                        catch (IOException ex)
+                        {
+                            log.Warn(dir.Name + "：未刷新图像尺寸。" + ex.Message);
+                        }
+                        catch (UnauthorizedAccessException ex)
+                        {
+                            log.Warn(dir.Name + "：未刷新图像尺寸。" + ex.Message);
+                        }
                     }
                     catch (Exception ex)
                     {
