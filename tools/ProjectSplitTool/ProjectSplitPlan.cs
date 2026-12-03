@@ -12,6 +12,8 @@ namespace ProjectSplitTool
         public string DirectoryName { get; }
         public string RoadName { get; }
         public string Direction { get; }
+        public string Material { get; }
+        public string RoadGrade { get; }
         public decimal Start => anchors[0].Station;
         public decimal End => anchors[anchors.Count - 1].Station;
         public decimal Length => anchors[anchors.Count - 1].Distance;
@@ -23,6 +25,8 @@ namespace ProjectSplitTool
             info.TryGetValue("行车方向", out var direction);
             RoadName = roadName;
             Direction = direction;
+            Material = info.TryGetValue("路面材质", out var material) ? material : null;
+            RoadGrade = info.TryGetValue("公路等级", out var grade) ? grade : null;
             this.anchors = anchors;
         }
 

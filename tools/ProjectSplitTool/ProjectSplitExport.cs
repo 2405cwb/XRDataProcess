@@ -18,6 +18,7 @@ namespace ProjectSplitTool
         private readonly DateTime date;
         private readonly Dictionary<string, ProjectSplitSync> sync = new Dictionary<string, ProjectSplitSync>();
         private readonly Dictionary<int, ProjectSplitSync> daqClocks = new Dictionary<int, ProjectSplitSync>();
+        private Dictionary<string, decimal> coverage;
 
         private ProjectSplitExport(string source, ProjectSplitPlan plan)
         {
@@ -31,8 +32,58 @@ namespace ProjectSplitTool
                 .Select(line => Mark.Parse(line, plan.Length)).OrderBy(mark => mark.Distance).ToArray() : new Mark[0];
         }
 
+        public static ProjectSplitExport ReadPreview(string source, ProjectSplitPlan plan)
+        {
+            var data = new ProjectSplitExport(source, plan);
+            data.coverage = new Dictionary<string, decimal>();
+            for (int i = 0; i < 3; i++)
+            {
+                string laser = Path.Combine(source, "IRIMTD", "Laser" + i);
+                if (Directory.Exists(laser))
+                    data.coverage["构造深度 Laser" + i] = Directory.EnumerateFiles(laser, "*.las", SearchOption.AllDirectories)
+                        .Sum(path => new FileInfo(path).Length / 24) * 0.002m;
+                if (i == 2)
+                    continue;
+                string iri = Path.Combine(source, "IRIMTD", "DAQ" + i, "resample.txt");
+                if (File.Exists(iri))
+                    data.coverage["平整度 DAQ" + i] = File.ReadLines(iri).LongCount() * 0.05m;
+                string camera = Path.Combine(source, "camera" + i);
+                string rut = Path.Combine(camera, "data");
+                int pixels = ReadPositiveSetting(Path.Combine(camera, "rutcfg.ini"), "hpixel", 0);
+                if (pixels > 0 && Directory.Exists(rut))
+                    data.coverage["车辙 Camera" + i] = Directory.EnumerateFiles(rut, "*.dat", SearchOption.AllDirectories)
+                        .Sum(path => new FileInfo(path).Length / (pixels * 2L)) * 0.1m;
+            }
+            return data;
+        }
+
+        public bool HasMissingData(decimal from, decimal to) => coverage.Values.Any(end => end < to);
+
+        public string DescribeSegment(decimal from, decimal to)
+        {
+            var details = coverage.Where(item => item.Value < to)
+                .Select(item => item.Key + (item.Value <= from ? "：本段无数据"
+                    : "：尾部缺测 " + (to - item.Value).ToString("0.###", Format) + " m")).ToList();
+            details.AddRange(marks.Where(mark => mark.Distance >= from && (mark.Distance < to || to == plan.Length && mark.Distance == to))
+                .Select(mark => ProjectSplitPlan.FormatStation(decimal.Round(plan.GetStation(mark.Distance))) + "  " + mark.Text));
+            return string.Join(Environment.NewLine, details);
+        }
+
+        public bool HasCrossingCut(IEnumerable<decimal> cuts)
+        {
+            foreach (var pair in marks.Where(mark => mark.IsCrossing).Select((mark, i) => new { mark, i }).GroupBy(item => item.i / 2))
+            {
+                var points = pair.Select(item => item.mark).ToArray();
+                if (points.Length != 2 || !points[0].Text.Contains("进路口") || !points[1].Text.Contains("出路口")
+                    || cuts.Any(cut => cut > points[0].Distance && cut <= points[1].Distance))
+                    return true;
+            }
+            return false;
+        }
+
         public static void Write(string source, string output, decimal[] stations, IProgress<string> progress,
-            IProgress<int> completion = null)
+            IProgress<int> completion = null, string defaultMaterial = null, string defaultRoadGrade = null,
+            IReadOnlyDictionary<Tuple<decimal, decimal>, Tuple<string, string>> segmentDefaults = null)
         {
             XRDataProcess.SlimProjectExportPaths.Validate(new[] { source }, output);
             var plan = ProjectSplitPlan.Read(source);
@@ -44,55 +95,50 @@ namespace ProjectSplitTool
                 || plan.Length != distances.Last() || distances.Zip(distances.Skip(1), (a, b) => a >= b).Any(invalid => invalid))
                 throw new InvalidDataException("切点须为整米桩号，且换算后须形成不同的整米里程边界。");
 
-            foreach (var pair in exporter.marks.Where(mark => mark.IsCrossing).Select((mark, i) => new { mark, i }).GroupBy(item => item.i / 2))
-            {
-                var points = pair.Select(item => item.mark).ToArray();
-                if (points.Length != 2 || !points[0].Text.Contains("进路口") || !points[1].Text.Contains("出路口")
-                    || distances.Skip(1).Take(distances.Length - 2).Any(cut => cut > points[0].Distance && cut <= points[1].Distance))
-                    throw new InvalidDataException("切分后无法保留路口打标配对。");
-            }
+            if (exporter.HasCrossingCut(distances.Skip(1).Take(distances.Length - 2)))
+                throw new InvalidDataException("切分后无法保留路口打标配对。");
 
             var names = Enumerable.Range(0, ordered.Length + 1).Select(i => DirectoryName(plan, i, boundaries[i], boundaries[i + 1])).ToArray();
             if (names.Any(name => Directory.Exists(Path.Combine(output, name)) || File.Exists(Path.Combine(output, name))))
                 throw new IOException("输出目录存在同名工程。");
 
             exporter.LoadSync();
-            var staging = Path.Combine(output, ".split-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(staging);
-            var published = new List<string>();
+            var task = ProjectSplitRecovery.Begin(output, names);
             try
             {
-                for (int i = 0; i < names.Length; i++)
+                using (task.Lock())
                 {
-                    string target = Path.Combine(staging, names[i]);
-                    Directory.CreateDirectory(target);
-                    int segment = i;
-                    exporter.WriteSegment(target, boundaries[i], boundaries[i + 1], distances[i], distances[i + 1],
-                        i == names.Length - 1, (stage, message) =>
-                        {
-                            progress.Report(string.Format(Format, "{0}/{1}  {2}", segment + 1, names.Length, message));
-                            completion?.Report((int)((segment * 5L + stage) * 100 / (names.Length * 5L + 1)));
-                        });
-                }
-                progress.Report("正在保存子工程…");
-                completion?.Report((int)(names.Length * 5L * 100 / (names.Length * 5L + 1)));
-                foreach (string name in names)
-                {
-                    string target = Path.Combine(output, name);
-                    Directory.Move(Path.Combine(staging, name), target);
-                    published.Add(target);
+                    task.Record();
+                    for (int i = 0; i < names.Length; i++)
+                    {
+                        string target = task.CreateSegment(names[i]);
+                        int segment = i;
+                        Tuple<string, string> settings = null;
+                        segmentDefaults?.TryGetValue(Tuple.Create(boundaries[i], boundaries[i + 1]), out settings);
+                        string material = string.IsNullOrEmpty(settings?.Item1) ? defaultMaterial : settings.Item1;
+                        string grade = string.IsNullOrEmpty(settings?.Item2) ? defaultRoadGrade : settings.Item2;
+                        exporter.WriteSegment(target, boundaries[i], boundaries[i + 1], distances[i], distances[i + 1],
+                            i == names.Length - 1, material, grade, (stage, message) =>
+                            {
+                                progress.Report(string.Format(Format, "{0}/{1}  {2}", segment + 1, names.Length, message));
+                                completion?.Report((int)((segment * 5L + stage) * 100 / (names.Length * 5L + 1)));
+                            });
+                    }
+                    progress.Report("正在保存子工程…");
+                    completion?.Report((int)(names.Length * 5L * 100 / (names.Length * 5L + 1)));
+                    foreach (string name in names)
+                        task.Publish(name);
+                    task.MarkComplete();
                 }
             }
             catch
             {
-                foreach (string target in published)
-                    Directory.Move(target, Path.Combine(staging, Path.GetFileName(target)));
+                try { task.Clean(); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
                 throw;
             }
-            finally
-            {
-                Directory.Delete(staging, true);
-            }
+            task.Complete();
         }
 
         public static string DirectoryName(ProjectSplitPlan plan, int index, decimal start, decimal end)
@@ -101,23 +147,39 @@ namespace ProjectSplitTool
                 ProjectSplitPlan.FormatStation(start), ProjectSplitPlan.FormatStation(end));
         }
 
+        private static readonly string[] ImageModules = { "RoadImg", "StreetImg", "StreetImg2" };
+
+        private ProjectSplitSync ImageClock(string module, string camera)
+        {
+            string channel = Path.Combine(module, "SYN" + camera.Substring("Camera".Length));
+            if (sync.TryGetValue(channel, out var clock))
+                return clock;
+            return sync.TryGetValue(Path.Combine(module, "SYN"), out clock) ? clock : null;
+        }
+
         private void LoadSync()
         {
-            foreach (string module in new[] { "RoadImg", "StreetImg" })
+            foreach (string module in ImageModules)
             {
-                string relative = Path.Combine(module, "SYN");
-                if (!Directory.Exists(Path.Combine(source, relative)) && Directory.Exists(Path.Combine(source, relative + "_ERROR")))
-                    relative += "_ERROR";
-                string trigger = Path.Combine(source, relative, "trigger.txt");
-                if (File.Exists(trigger))
+                foreach (string folder in new[] { "SYN", "SYN0", "SYN1" })
                 {
-                    sync.TryGetValue("RoadImg", out var roadClock);
-                    sync[module] = ProjectSplitSync.Read(trigger, date, ImageStep(module, "Camera0"), roadClock);
+                    string relative = Path.Combine(module, folder);
+                    string input = Path.Combine(source, relative);
+                    if (!Directory.Exists(input) && Directory.Exists(input + "_ERROR"))
+                        input += "_ERROR";
+                    string trigger = Path.Combine(input, "trigger.txt");
+                    string gps = Path.Combine(input, "gps.txt");
+                    if (File.Exists(trigger))
+                    {
+                        string camera = folder == "SYN1" ? "Camera1" : "Camera0";
+                        var sharedClock = module == "RoadImg" ? null : ImageClock("RoadImg", "Camera0");
+                        var mapping = ProjectSplitSync.Read(trigger, date, ImageStep(module, camera), sharedClock);
+                        mapping.GpsPath = gps;
+                        sync[relative] = mapping;
+                    }
+                    else if (File.Exists(gps))
+                        throw new InvalidDataException(relative + " 缺少同步触发记录。");
                 }
-                else if (File.Exists(Path.Combine(source, relative, "gps.txt")))
-                    throw new InvalidDataException(module + " 缺少同步触发记录。");
-                if (sync.TryGetValue(module, out var mapping))
-                    mapping.GpsPath = Path.Combine(source, relative, "gps.txt");
             }
             if (File.Exists(Path.Combine(source, "gps.dat")))
                 throw new InvalidDataException("gps.dat 格式尚不支持拆分。");
@@ -147,7 +209,7 @@ namespace ProjectSplitTool
         }
 
         private void WriteSegment(string target, decimal start, decimal end, decimal from, decimal to, bool final,
-            Action<int, string> reportStage)
+            string defaultMaterial, string defaultRoadGrade, Action<int, string> reportStage)
         {
             reportStage(0, "工程配置与校桩");
             var fields = new Dictionary<string, string>
@@ -157,9 +219,12 @@ namespace ProjectSplitTool
                 ["工程总里程数"] = ProjectSplitPlan.FormatStation(to - from)
             };
             Mark material = marks.LastOrDefault(mark => mark.Distance <= from && mark.Material != null);
-            if (material != null)
-                fields["路面材质"] = material.Material;
-            if (sync.TryGetValue("RoadImg", out var roadClock))
+            if (defaultMaterial != null || material != null)
+                fields["路面材质"] = defaultMaterial ?? material.Material;
+            if (defaultRoadGrade != null)
+                fields["公路等级"] = defaultRoadGrade;
+            var roadClock = ImageClock("RoadImg", "Camera0");
+            if (roadClock != null)
             {
                 DateTime local = roadClock.At(from).AddHours(8);
                 fields["采集日期"] = local.ToString("yyyyMMdd", Format);
@@ -190,19 +255,24 @@ namespace ProjectSplitTool
 
             foreach (string name in new[] { "Setting.ini", "RoadTypeInfo.txt", "DegreeInfo.txt", "CamSetting.ini", "mirroredSetting.ini",
                 "ImageDisplayAdjust.ini", "u_d.bin", "u_d2.bin", "v_d.bin", "v_d2.bin",
-                @"RoadImg\LineCamValidArea.ini", @"RoadImg\Camera0\LineCamSetting.ini" })
+                @"RoadImg\LineCamValidArea.ini", "ImageStitching.json" })
                 CopyIfPresent(target, name);
-            if (sync.TryGetValue("StreetImg", out var streetClock) && streetClock.ImageStep > 0
+            var streetClock = ImageClock("StreetImg", "Camera0");
+            if (streetClock != null && streetClock.ImageStep > 0
                 && streetClock.ImageStep != ImageStep("StreetImg", "Camera0"))
                 WriteImageStep(target, "StreetDis", streetClock.ImageStep);
+            var rightStreetClock = ImageClock("StreetImg2", "Camera0") ?? ImageClock("StreetImg", "Camera1");
+            if (rightStreetClock != null && rightStreetClock.ImageStep > 0
+                && (Directory.Exists(Path.Combine(source, "StreetImg2")) || sync.ContainsKey(Path.Combine("StreetImg", "SYN1"))))
+                WriteImageStep(target, "StreetDis2", rightStreetClock.ImageStep);
 
             reportStage(1, "路面与景观影像");
-            WriteImages(target, "RoadImg", from, to);
-            WriteImages(target, "StreetImg", from, to);
+            foreach (string module in ImageModules)
+                WriteImages(target, module, from, to);
             reportStage(2, "同步与 GPS 数据");
             foreach (var item in sync)
             {
-                string relative = item.Key.EndsWith("Img", StringComparison.Ordinal) ? Path.Combine(item.Key, "SYN") : item.Key;
+                string relative = item.Key;
                 string destination = Path.Combine(target, relative);
                 Directory.CreateDirectory(destination);
                 string trigger = Path.Combine(destination, "trigger.txt");
@@ -304,7 +374,7 @@ namespace ProjectSplitTool
                 return ReadPositiveSetting(settings, "RoadDis", 2);
             int fallback = ReadPositiveSetting(settings, "PanoDis", 20);
             int step = ReadPositiveSetting(settings, "StreetDis", fallback);
-            return camera == "Camera1" ? ReadPositiveSetting(settings, "StreetDis2", step) : step;
+            return module == "StreetImg2" || camera == "Camera1" ? ReadPositiveSetting(settings, "StreetDis2", step) : step;
         }
 
         private void WriteImages(string target, string module, decimal from, decimal to)
@@ -316,8 +386,11 @@ namespace ProjectSplitTool
             foreach (string camera in Directory.GetDirectories(root, "Camera*"))
             {
                 string name = Path.GetFileName(camera);
-                int step = sync.TryGetValue(module, out var cameraClock) && cameraClock.ImageStep > 0
-                    && (name == "Camera0" || ImageStep(module, name) == ImageStep(module, "Camera0"))
+                CopyIfPresent(target, Path.Combine(module, name, "LineCamSetting.ini"));
+                var cameraClock = ImageClock(module, name);
+                int step = cameraClock != null && cameraClock.ImageStep > 0
+                    && (sync.ContainsKey(Path.Combine(module, "SYN" + name.Substring("Camera".Length)))
+                        || name == "Camera0" || ImageStep(module, name) == ImageStep(module, "Camera0"))
                     ? cameraClock.ImageStep : ImageStep(module, name);
                 int first = (int)(road ? decimal.Floor(from / step) : decimal.Ceiling(from / step));
                 int last = (int)(road && to < plan.Length ? decimal.Floor(to / step) : decimal.Ceiling(to / step));

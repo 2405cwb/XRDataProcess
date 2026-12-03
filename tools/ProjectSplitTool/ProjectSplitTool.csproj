@@ -54,6 +54,7 @@
     <Compile Include="ProjectSplitPlan.cs" />
     <Compile Include="ProjectSplitExport.cs" />
     <Compile Include="ProjectSplitSync.cs" />
+    <Compile Include="ProjectSplitRecovery.cs" />
     <Compile Include="..\..\XRDataProcess\SlimProjectExportPaths.cs">
       <Link>SlimProjectExportPaths.cs</Link>
     </Compile>
