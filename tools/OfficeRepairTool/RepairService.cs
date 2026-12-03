@@ -9,6 +9,7 @@ namespace OfficeRepairTool
         public bool Success;
         public string Message;
         public string Backup;
+        public readonly System.Collections.Generic.List<string> AdditionalBackups = new System.Collections.Generic.List<string>();
         public string RuleId;
     }
     internal sealed class RepairService
@@ -17,7 +18,7 @@ namespace OfficeRepairTool
         private readonly RuleEngine engine = new RuleEngine();
         public RepairService(IRepairPlatform platform) { this.platform = platform; }
 
-        public RepairOutcome Run(EnvironmentInfo original, string backupDirectory, Action<string, string> report)
+        public RepairOutcome Run(EnvironmentInfo original, string backupDirectory, Action<string, string> report, Action<string, string> detail = null)
         {
             Decision decision = engine.Evaluate(original);
             report("调用检查", decision.Message);
@@ -25,7 +26,18 @@ namespace OfficeRepairTool
             if (!decision.CanProbe) return outcome;
             if (original.OfficeRunning)
             {
-                outcome.Message = "请保存文件并关闭 Excel 和 WPS，再点击“开始检测并修复”。";
+                outcome.RuleId = "OFFICE_RUNNING";
+                string names = WindowsPlatform.OfficeProcessNames(original.OfficeProcesses);
+                if (names.Length != 0)
+                {
+                    report("运行中的 Office", names);
+                    if (detail != null)
+                        foreach (var process in original.OfficeProcesses)
+                            detail("进程详情", process.Name + " PID=" + process.Id + " 会话=" + (process.SessionId.HasValue ? process.SessionId.Value.ToString() : "未知"));
+                }
+                outcome.Message = names.Length == 0
+                    ? "请保存文件并关闭 Excel 和 WPS，再重新检测。"
+                    : "仍在运行：" + names + "。请保存文件并退出相关程序后重新检测。";
                 return outcome;
             }
             // 授权记录只作提示。不能因旧记录或宽限状态而跳过真实 Excel 启动/读写验证。
@@ -33,6 +45,21 @@ namespace OfficeRepairTool
             bool attempted = false;
             try
             {
+                var windows = platform as WindowsPlatform;
+                if (windows != null && CanPreflightWorkbookRepair(decision, windows.TemplatePath, Environment.Is64BitProcess))
+                {
+                    // 这两条覆盖可只读确认。先预检和备份，再启动 Excel 复验，避免探测进程拦住写入。
+                    var repaired = RepairWorkbookInterfaces(original, backupDirectory, outcome, report, detail, ExcelProbe.IsCityPciTemplate(windows.TemplatePath));
+                    if (repaired != null)
+                    {
+                        if (detail != null && !string.IsNullOrEmpty(repaired.WorkbookDiagnostics))
+                            detail("工作簿复验", repaired.WorkbookDiagnostics);
+                        outcome.Success = true;
+                        outcome.Message = "Excel 报表接口已恢复，模板验证通过。请测试出表。";
+                        return outcome;
+                    }
+                    if (outcome.RuleId == "WPS_EXCEL_INTERFACE_REPAIR_FAILED") return outcome;
+                }
                 if (decision.Action == ActionKind.RemoveWpsOverride)
                 {
                     // 修复前重新读取，避免检测期间 Office/WPS 更新或客户设置变化造成误删。
@@ -63,7 +90,89 @@ namespace OfficeRepairTool
                 report("Excel 验证", "正在启动 Excel 并检查表格读写");
                 ProbeResult probe = platform.Probe(original.Installs[0].Path);
                 report("Excel 验证", probe.Message);
-                if (!probe.Success) throw new IOException(probe.Message);
+                if (!probe.ReadWriteSucceeded) throw new IOException(probe.Message);
+                if (probe.ApplicationInterfaceHResult != 0)
+                {
+                    int? code = probe.ApplicationInterfaceHResult;
+                    bool typeLibrary = code == ExcelProbe.CantLoadTypeLibrary || code == ExcelProbe.TypeLibraryNotRegistered;
+                    outcome.RuleId = typeLibrary ? "EXCEL_TYPELIB_FAILED" : "EXCEL_APPLICATION_INTERFACE_FAILED";
+                    string suffix = code.HasValue ? "（0x" + code.Value.ToString("X8") + "）" : "";
+                    report("二维出表接口", (typeLibrary ? "Excel 类型库加载失败" : "Excel _Application 接口验证未通过") + suffix);
+                    if (detail != null && platform is WindowsPlatform && code.HasValue)
+                    {
+                        try { detail("Excel 类型库注册", WindowsPlatform.DescribeApplicationTypeLibrary()); }
+                        catch (Exception diagnosticError) { detail("Excel 类型库注册", "无法读取：" + diagnosticError.Message); }
+                    }
+                    bool fixedOverride = false;
+                    if (code == ExcelProbe.CantLoadTypeLibrary && !attempted && platform is WindowsPlatform)
+                    {
+                        string excel = original.Installs[0].Path;
+                        Func<RegistryTree> inspect = () =>
+                        {
+                            var current = platform.Inspect();
+                            Action<string> blocked = reason => { if (detail != null) detail("接口修复预检", reason); };
+                            if (current.OfficeRunning)
+                            {
+                                blocked("接口检测后仍有 Office 进程：" + string.Join("、", current.OfficeProcesses.ConvertAll(
+                                    p => p.Name + " PID=" + p.Id + " 会话=" + (p.SessionId.HasValue ? p.SessionId.Value.ToString() : "未知"))));
+                                return null;
+                            }
+                            if (!Unchanged(original, current))
+                            {
+                                blocked("Excel 安装或启动注册在检测期间发生变化。");
+                                return null;
+                            }
+                            return ExcelInterfaceOverride.Inspect(excel, blocked);
+                        };
+                        RegistryTree userOverride = inspect();
+                        if (userOverride != null)
+                        {
+                            string file = Path.Combine(backupDirectory, "Excel-interface-" + Guid.NewGuid().ToString("N") + ".reg");
+                            if (!ExcelInterfaceOverride.TryRepair(outcome, userOverride, file, inspect,
+                                filePath => ExcelInterfaceOverride.Backup(filePath), () => ExcelInterfaceOverride.Remove(), () =>
+                                {
+                                    if (!ExcelInterfaceOverride.EffectiveIsExcel() || !ExcelInterfaceOverride.HasValidSystemLibrary(excel))
+                                        throw new IOException("修复后未恢复到 Microsoft Excel 接口。");
+                                    var result = platform.Probe(excel);
+                                    if (result.Success && (!ExcelInterfaceOverride.EffectiveIsExcel() || ExcelInterfaceOverride.ReadUser() != null))
+                                        throw new IOException("复验期间接口注册发生变化，请导出结果。");
+                                    probe = result;
+                                    return result;
+                                }, () => ExcelInterfaceOverride.ReadUser(), tree => ExcelInterfaceOverride.Restore(tree), report))
+                                return outcome;
+                            fixedOverride = true;
+                        }
+                    }
+                    if (!fixedOverride) throw new IOException(typeLibrary
+                        ? "Excel 类型库异常" + suffix + "，不满足自动修复条件。请导出结果交技术人员。"
+                        : "二维出表接口验证未通过" + suffix + "，请导出结果交技术人员。");
+                }
+                report("二维出表接口", "Excel _Application 接口正常");
+                if (probe.TemplateOpenHResult.HasValue)
+                {
+                    report("报表模板", probe.TemplateOpenMessage);
+                    if (detail != null && !string.IsNullOrEmpty(probe.WorkbookDiagnostics))
+                        detail("工作簿验证", probe.WorkbookDiagnostics);
+                    if (probe.TemplateOpenHResult != 0)
+                    {
+                        outcome.RuleId = "EXCEL_TEMPLATE_OPEN_FAILED";
+                        if (detail != null && platform is WindowsPlatform &&
+                            (probe.TemplateOpenHResult == ExcelProbe.CantLoadTypeLibrary || probe.TemplateOpenHResult == ExcelProbe.TypeLibraryNotRegistered))
+                        {
+                            try
+                            {
+                                detail("Workbooks 注册", WindowsPlatform.DescribeTypeLibrary(ExcelProbe.WorkbooksInterfaceId));
+                                detail("_Workbook 注册", WindowsPlatform.DescribeTypeLibrary(ExcelProbe.WorkbookInterfaceId));
+                                if (windows != null && ExcelProbe.IsCityPciTemplate(windows.TemplatePath))
+                                    detail("_Worksheet 注册", WindowsPlatform.DescribeTypeLibrary(ExcelProbe.WorksheetInterfaceId));
+                            }
+                            catch (Exception diagnosticError) { detail("工作簿接口注册", "无法读取：" + diagnosticError.Message); }
+                        }
+                        if (attempted) throw new IOException(probe.TemplateOpenMessage);
+                        outcome.Message = "报表模板打开失败，请导出结果。";
+                        return outcome;
+                    }
+                }
                 outcome.Success = true;
                 outcome.Message = original.License == LicenseState.Licensed
                     ? "检查完成，请打开内业软件测试出表。"
@@ -94,6 +203,80 @@ namespace OfficeRepairTool
                 return outcome;
             }
         }
+        internal static bool CanPreflightWorkbookRepair(Decision decision, string template, bool is64Bit)
+        {
+            return is64Bit && decision.CanProbe && decision.Action == ActionKind.None && decision.RuleId == "REGISTRATION_OK"
+                && !string.IsNullOrWhiteSpace(template) && string.Equals(Path.GetExtension(template), ".xlsx", StringComparison.OrdinalIgnoreCase)
+                && File.Exists(template);
+        }
+
+        private ProbeResult RepairWorkbookInterfaces(EnvironmentInfo original, string folder, RepairOutcome outcome,
+            Action<string, string> report, Action<string, string> detail, bool checkPciSheet)
+        {
+            string excel = original.Installs[0].Path;
+            var items = new System.Collections.Generic.List<ExcelInterfaceOverride.RepairItem>();
+            Func<Guid, string, ExcelInterfaceOverride.RepairItem> candidate = (iid, name) =>
+            {
+                Action<string> blocked = reason => { if (detail != null) detail(name + " 修复预检", reason); };
+                Func<RegistryTree> inspect = () =>
+                {
+                    var current = platform.Inspect();
+                    if (current.OfficeRunning)
+                    {
+                        blocked("仍有 Office 进程：" + WindowsPlatform.OfficeProcessNames(current.OfficeProcesses));
+                        return null;
+                    }
+                    if (!Unchanged(original, current) || !ExcelInterfaceOverride.EffectiveIsExcel())
+                    {
+                        blocked("Excel 调用路径或 _Application 注册已变化。");
+                        return null;
+                    }
+                    return ExcelInterfaceOverride.Inspect(excel, blocked, iid);
+                };
+                RegistryTree originalKey = inspect();
+                if (originalKey == null) return null;
+                return new ExcelInterfaceOverride.RepairItem {
+                    Name = name, Original = originalKey, Inspect = inspect, InterfaceId = iid,
+                    BackupFile = Path.Combine(folder, "Excel-" + name + "-" + Guid.NewGuid().ToString("N") + ".reg"),
+                    Backup = file => ExcelInterfaceOverride.Backup(file, iid),
+                    Remove = () => ExcelInterfaceOverride.Remove(iid),
+                    ReadUser = () => ExcelInterfaceOverride.ReadUser(iid),
+                    Restore = tree => ExcelInterfaceOverride.Restore(tree, iid)
+                };
+            };
+            var workbook = candidate(ExcelProbe.WorkbookInterfaceId, "_Workbook");
+            var workbooks = candidate(ExcelProbe.WorkbooksInterfaceId, "Workbooks");
+            if (workbook != null && workbooks != null)
+            {
+                items.Add(workbook);
+                items.Add(workbooks);
+            }
+            if (checkPciSheet)
+            {
+                var worksheet = candidate(ExcelProbe.WorksheetInterfaceId, "_Worksheet");
+                if (worksheet != null) items.Add(worksheet);
+            }
+            if (items.Count == 0) return null;
+
+            Action checkRegistration = () =>
+            {
+                foreach (var item in items)
+                    if (!ExcelInterfaceOverride.EffectiveIsExcel(item.InterfaceId) || ExcelInterfaceOverride.ReadUser(item.InterfaceId) != null
+                        || !ExcelInterfaceOverride.HasValidSystemLibrary(excel, null, item.InterfaceId))
+                        throw new IOException("工作簿接口未恢复到 Microsoft Excel 注册。");
+            };
+            ProbeResult result = null;
+            bool repaired = ExcelInterfaceOverride.TryRepairBatch(outcome, items.ToArray(), () =>
+            {
+                checkRegistration();
+                result = platform.Probe(excel);
+                if (result.Success && result.TemplateOpenHResult == 0) checkRegistration();
+                return result;
+            }, report, true);
+            return repaired ? result : null;
+        }
+
+
         private static bool Unchanged(EnvironmentInfo a, EnvironmentInfo b)
         {
             return a.UserFingerprint == b.UserFingerprint && a.MachineFingerprint == b.MachineFingerprint

@@ -39,6 +39,7 @@ namespace OfficeRepairTool
             public RegistryTree User;
             public int Removes, Restores, Probes, Reads;
             public bool BackupFails, ProbeFails, Race, ConcurrentUser;
+            public int? InterfaceHResult = 0;
             public FakePlatform() { User = Tree(); State = Wps(User); }
             public EnvironmentInfo Inspect()
             {
@@ -56,9 +57,21 @@ namespace OfficeRepairTool
             {
                 Probes++;
                 if (ConcurrentUser) { User = Tree(); User.Values[0].Value = "new setting"; }
-                return new ProbeResult { Success = !ProbeFails, Message = ProbeFails ? "模拟启动失败" : "正常" };
+                return new ProbeResult { ReadWriteSucceeded = !ProbeFails, Message = ProbeFails ? "模拟启动失败" : "正常", ApplicationInterfaceHResult = InterfaceHResult };
             }
         }
+        private static ExcelInterfaceOverride.RepairItem BatchItem(string folder, int index, Action<string> trace)
+        {
+            RegistryTree initial = Tree(), current = initial;
+            return new ExcelInterfaceOverride.RepairItem {
+                Name = index.ToString(), Original = initial, BackupFile = Path.Combine(folder, "batch-" + index + ".reg"),
+                Backup = path => trace("B" + index), Inspect = () => { trace("I" + index); return current; },
+                Remove = () => { trace("D" + index); current = null; }, ReadUser = () => current,
+                Restore = tree => { trace("R" + index); current = tree; }
+            };
+        }
+
+
         public static int Run(string output)
         {
             results.Clear();
@@ -87,6 +100,148 @@ namespace OfficeRepairTool
                 var f = new FakePlatform(); f.State = Normal(); f.User = null;
                 var r = new RepairService(f).Run(Normal(), folder, report); Assert(r.Success && f.Removes == 0 && f.Probes == 1, "正常环境被修改");
             });
+            Test("工作簿修复预检仅接受64位、正常启动路径和已选择的现有模板", () => {
+                var decision = new RuleEngine().Evaluate(Normal());
+                string template = Path.Combine(folder, "preflight.xlsx");
+                File.WriteAllText(template, "fixture");
+                Assert(RepairService.CanPreflightWorkbookRepair(decision, template, true), "有效请求应先预检");
+                Assert(!RepairService.CanPreflightWorkbookRepair(decision, template, false), "32位不能修复该覆盖");
+                Assert(!RepairService.CanPreflightWorkbookRepair(decision, "", true) &&
+                    !RepairService.CanPreflightWorkbookRepair(decision, template + ".missing.xlsx", true), "缺模板不能修改注册");
+                var wps = new RuleEngine().Evaluate(Wps(Tree()));
+                Assert(!RepairService.CanPreflightWorkbookRepair(wps, template, true), "启动路径修复不应并入工作簿事务");
+                Assert(ExcelProbe.WorkbookInterfaceId == new Guid("000208DA-0000-0000-C000-000000000046") &&
+                    ExcelProbe.WorkbooksInterfaceId == new Guid("000208DB-0000-0000-C000-000000000046"), "工作簿接口 IID 错误");
+            });
+            Test("PCI模板追加Sheet1验证使用Excel普通工作表IID", () => {
+                Assert(ExcelProbe.IsCityPciTemplate(@"F:\报表模板\城镇道路\路面破损评价等级记录表.xlsx"), "未识别PCI模板");
+                Assert(!ExcelProbe.IsCityPciTemplate(@"F:\路面平整度评价等级记录表.xlsx"), "平整度模板不应进入PCI验证");
+                Assert(ExcelProbe.WorksheetInterfaceId == new Guid("000208D8-0000-0000-C000-000000000046"), "工作表接口 IID 错误");
+            });
+            Test("批量修复两接口成功必须备份两项并实际打开模板", () => {
+                var outcome = new RepairOutcome();
+                string trace = "";
+                var items = new[] { BatchItem(folder, 0, s => trace += s), BatchItem(folder, 1, s => trace += s) };
+                bool ok = ExcelInterfaceOverride.TryRepairBatch(outcome, items, () =>
+                {
+                    trace += "V";
+                    var p = ExcelProbe.CheckApplicationInterface(i => 0);
+                    p.TemplateOpenHResult = p.ReturnedWorkbookHResult = 0;
+                    p.TemplateOpenMessage = "模板打开成功";
+                    return p;
+                }, report, true);
+                Assert(ok && trace == "B0B1I0I1D0I1D1V" && outcome.AdditionalBackups.Count == 1
+                    && outcome.RuleId == "WPS_EXCEL_WORKBOOK_INTERFACES_REPAIRED", "双备份、删除或模板复验顺序错误：" + trace);
+            });
+            Test("批量修复写入前两个目标必须均可备份且保持不变", () => {
+                foreach (bool backupFails in new[] { false, true })
+                {
+                    string trace = "";
+                    var a = BatchItem(folder, 0, s => trace += s);
+                    var b = BatchItem(folder, 1, s => trace += s);
+                    if (backupFails) b.Backup = path => { throw new IOException("模拟备份失败"); };
+                    else b.Inspect = () => null;
+                    bool ok = ExcelInterfaceOverride.TryRepairBatch(new RepairOutcome(), new[] { a, b },
+                        () => { throw new Exception("不应复验"); }, report, true);
+                    Assert(!ok && !trace.Contains("D"), "预检未通过仍写入注册");
+                }
+            });
+            Test("双接口复验失败或部分写入失败按项恢复", () => {
+                foreach (int scenario in new[] { 0, 1, 2 })
+                {
+                    var outcome = new RepairOutcome();
+                    string trace = "";
+                    var a = BatchItem(folder, 0, s => trace += s);
+                    var b = BatchItem(folder, 1, s => trace += s);
+                    if (scenario == 1) b.Remove = () => { throw new IOException("模拟第二项删除失败"); };
+                    if (scenario == 2) b.ReadUser = () => { var changed = Tree(); changed.Values[0].Value = "其他软件的新值"; return changed; };
+                    bool ok = ExcelInterfaceOverride.TryRepairBatch(outcome, new[] { a, b },
+                        () => ExcelProbe.CheckApplicationInterface(i => 0), report, true);
+                    Assert(!ok && trace.Contains("R0") && (trace.Contains("R1") == (scenario == 0)),
+                        "复验或部分写入失败未正确恢复：" + trace);
+                    if (scenario == 2) Assert(outcome.Message.Contains("未覆盖新设置"), "未报告并发修改");
+                }
+            });
+
+            Test("验证本次客户的WPS覆盖特征", () => {
+                var tree = new RegistryTree();
+                tree.Values.Add(new RegistryValueCopy { Name = "", Kind = RegistryValueKind.String, Value = ExcelInterfaceOverride.WpsLibrary.ToString("B") });
+                tree.Values.Add(new RegistryValueCopy { Name = "Version", Kind = RegistryValueKind.String, Value = "3.0" });
+                string path = @"C:\Users\admin\AppData\Local\Kingsoft\WPS Office\12.1\office6\etapi.dll";
+                Assert(ExcelInterfaceOverride.IsKnownOverride(tree, ExcelInterfaceOverride.WpsLibrary, "3.0", path), "没有识别客户模式");
+                Assert(!ExcelInterfaceOverride.IsKnownOverride(tree, ExcelInterfaceOverride.ExcelLibrary, "1.9", path), "实际接口正常仍尝试修复");
+                Assert(!ExcelInterfaceOverride.IsKnownOverride(tree, ExcelInterfaceOverride.WpsLibrary, "3.0", @"C:\Other\etapi.dll"), "其他库误识别");
+                tree.Values.Add(new RegistryValueCopy { Name = "Extra", Kind = RegistryValueKind.String, Value = "保留" });
+                Assert(!ExcelInterfaceOverride.IsKnownOverride(tree, ExcelInterfaceOverride.WpsLibrary, "3.0", path), "未知设置不应删除");
+            });
+            Test("WPS接口修复先备份成功后才删除并复验", () => {
+                var outcome = new RepairOutcome();
+                var saved = Tree();
+                string trace = "";
+                bool ok = ExcelInterfaceOverride.TryRepair(outcome, saved, Path.Combine(folder, "interface-ok.reg"),
+                    () => { trace += "I"; return saved; }, f => trace += "B", () => trace += "D",
+                    () => { trace += "V"; return ExcelProbe.CheckApplicationInterface(i => 0); },
+                    () => null, t => trace += "R", report);
+                Assert(ok && trace == "BIDV" && outcome.RuleId == "WPS_EXCEL_INTERFACE_REPAIRED", "接口修复顺序或判定错误");
+            });
+            Test("WPS接口修复复验失败需恢复且不能覆盖并发修改", () => {
+                foreach (bool concurrent in new[] { false, true })
+                {
+                    var outcome = new RepairOutcome();
+                    var saved = Tree();
+                    var changed = Tree(); changed.Values[0].Value = "new";
+                    bool restored = false;
+                    bool ok = ExcelInterfaceOverride.TryRepair(outcome, saved, Path.Combine(folder, "interface-fail.reg"),
+                        () => saved, f => { }, () => { }, () => ExcelProbe.CheckApplicationInterface(i => ExcelProbe.CantLoadTypeLibrary),
+                        () => concurrent ? changed : null, t => { restored = true; Assert(t == saved, "备份错误"); }, report);
+                    Assert(!ok && restored == !concurrent && outcome.Message.Contains("0x80029C4A"), "复验或回退结果错误");
+                }
+            });
+            Test("WPS接口备份失败或备份后状态变化不写入", () => {
+                foreach (bool backupFails in new[] { false, true })
+                {
+                    bool removed = false;
+                    bool ok = ExcelInterfaceOverride.TryRepair(new RepairOutcome(), Tree(), Path.Combine(folder, "interface-no-write.reg"),
+                        () => null, f => { if (backupFails) throw new IOException("backup"); }, () => removed = true,
+                        () => { throw new Exception("不应复验"); }, () => null, t => { }, report);
+                    Assert(!ok && !removed, "写入前保护失效");
+                }
+            });
+
+            Test("区分接口正常与实际模板打开失败", () => {
+                string template = Path.Combine(folder, "template.xlsx");
+                File.WriteAllText(template, "fixture");
+                var probe = ExcelProbe.CheckApplicationInterface(iid => 0);
+                ExcelProbe.CheckTemplate(probe, template, p =>
+                {
+                    throw new System.Runtime.InteropServices.COMException("模拟类型库错误", ExcelProbe.CantLoadTypeLibrary);
+                });
+                Assert(probe.ApplicationInterfaceHResult == 0 && probe.TemplateOpenHResult == ExcelProbe.CantLoadTypeLibrary
+                    && !probe.Success && probe.TemplateOpenMessage.Contains("0x80029C4A"), "实际模板失败误报通过");
+                ExcelProbe.CheckTemplate(probe, template, p => Assert(p == template, "未探测所选模板"));
+                Assert(probe.Success, "模板打开成功未报告通过");
+            });
+            Test("普通读写通过但二维接口类型库失败", () => {
+                var probe = ExcelProbe.CheckApplicationInterface(iid => {
+                    Assert(iid == new Guid("000208D5-0000-0000-C000-000000000046"), "二维接口 IID 不一致");
+                    return ExcelProbe.CantLoadTypeLibrary;
+                });
+                var f = new FakePlatform { InterfaceHResult = probe.ApplicationInterfaceHResult };
+                Assert(probe.ReadWriteSucceeded && !probe.Success, "普通读写与二维接口结果必须分别判断");
+                var r = new RepairService(f).Run(Normal(), folder, report);
+                Assert(!r.Success && r.RuleId == "EXCEL_TYPELIB_FAILED" && r.Message.Contains("0x80029C4A") && f.Removes == 0,
+                    "类型库故障误报正常或修改了注册");
+            });
+            Test("缺少二维接口结果不判定通过", () => {
+                var f = new FakePlatform { InterfaceHResult = null };
+                var r = new RepairService(f).Run(Normal(), folder, report);
+                Assert(!r.Success && r.RuleId == "EXCEL_APPLICATION_INTERFACE_FAILED" && f.Removes == 0, "未验证接口误报正常");
+            });
+            Test("WPS修复后接口仍失败则回退", () => {
+                var f = new FakePlatform { InterfaceHResult = ExcelProbe.TypeLibraryNotRegistered };
+                var r = new RepairService(f).Run(f.State, folder, report);
+                Assert(!r.Success && r.RuleId == "EXCEL_TYPELIB_FAILED" && f.Removes == 1 && f.Restores == 1, "接口失败后未恢复");
+            });
             Test("已确认WPS覆盖备份后修复并验证", () => {
                 var f = new FakePlatform(); var r = new RepairService(f).Run(Wps(f.User), folder, report);
                 Assert(r.Success && f.Removes == 1 && f.Probes == 1 && File.Exists(r.Backup), "修复事务错误");
@@ -108,6 +263,18 @@ namespace OfficeRepairTool
                 var f = new FakePlatform { ProbeFails = true, ConcurrentUser = true };
                 var r = new RepairService(f).Run(Wps(f.User), folder, report);
                 Assert(!r.Success && f.Restores == 0 && Convert.ToString(f.User.Values[0].Value) == "new setting", "覆盖并发修改");
+            });
+            Test("进程拦截显示程序名并记录PID和会话", () => {
+                var f = new FakePlatform();
+                var e = Normal();
+                e.OfficeRunning = true;
+                e.OfficeProcesses.Add(new OfficeProcessInfo { Name = "wps.exe", Id = 731, SessionId = 2 });
+                e.OfficeProcesses.Add(new OfficeProcessInfo { Name = "wps.exe", Id = 732 });
+                string log = "";
+                var r = new RepairService(f).Run(e, folder, report, (a, b) => log += b + "\n");
+                Assert(r.RuleId == "OFFICE_RUNNING" && !r.Success && r.Message.Contains("wps.exe")
+                    && !r.Message.Contains("731") && log.Contains("PID=731 会话=2") && log.Contains("PID=732 会话=未知")
+                    && f.Probes == 0 && f.Removes == 0, "进程提示、日志或拦截行为不正确");
             });
             Test("Office运行中不修改不启动探测", () => {
                 var f = new FakePlatform(); var e = Wps(f.User); e.OfficeRunning = true;

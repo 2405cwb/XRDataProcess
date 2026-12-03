@@ -51,6 +51,11 @@
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="Microsoft.Office.Interop.Excel">
+      <HintPath>..\..\packages\Microsoft.Office.Interop.Excel.15.0.4795.1001\lib\net20\Microsoft.Office.Interop.Excel.dll</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+      <Private>false</Private>
+    </Reference>
     <Compile Include="Program.cs" />
     <Compile Include="MainForm.cs">
       <SubType>Form</SubType>
@@ -59,6 +64,7 @@
     <Compile Include="Platform.cs" />
     <Compile Include="LicenseInspector.cs" />
     <Compile Include="ExcelProbe.cs" />
+    <Compile Include="ExcelInterfaceOverride.cs" />
     <Compile Include="RepairService.cs" />
     <Compile Include="SelfTests.cs" />
   </ItemGroup>

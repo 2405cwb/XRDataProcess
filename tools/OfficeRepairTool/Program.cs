@@ -11,9 +11,9 @@ namespace OfficeRepairTool
         [STAThread]
         private static int Main(string[] args)
         {
-            if (args.Length == 3 && args[0] == "--probe")
+            if ((args.Length == 3 || args.Length == 4) && args[0] == "--probe")
             {
-                ProbeResult result = ExcelProbe.Execute(args[1]);
+                ProbeResult result = ExcelProbe.Execute(args[1], args.Length == 4 ? args[3] : null);
                 File.WriteAllText(args[2], new JavaScriptSerializer().Serialize(result), Encoding.UTF8);
                 return result.Success ? 0 : 1;
             }

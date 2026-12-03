@@ -129,6 +129,9 @@ namespace OfficeRepairTool
 
     internal sealed class WindowsPlatform : IRepairPlatform
     {
+        internal readonly string TemplatePath;
+        public WindowsPlatform(string templatePath = null) { TemplatePath = templatePath; }
+
         public const string ClassId = "{00024500-0000-0000-C000-000000000046}";
         public const string ClassPath = @"Software\Classes\CLSID\" + ClassId;
         public static RegistryView View { get { return Environment.Is64BitProcess ? RegistryView.Registry64 : RegistryView.Registry32; } }
@@ -198,9 +201,30 @@ namespace OfficeRepairTool
                     add(Path.Combine(pf, @"Microsoft Office", sub, "EXCEL.EXE"));
             }
             foreach (string path in paths.OrderBy(x => x)) e.Installs.Add(new OfficeInstall { Path = path, Version = FileVersionInfo.GetVersionInfo(path).FileVersion });
-            foreach (string name in new[] { "EXCEL", "et", "wps", "wpp" })
-                foreach (var process in Process.GetProcessesByName(name)) { e.OfficeRunning = true; process.Dispose(); }
+            e.OfficeProcesses = GetOfficeProcesses();
+            e.OfficeRunning = e.OfficeProcesses.Count != 0;
             return e;
+        }
+
+        internal static List<OfficeProcessInfo> GetOfficeProcesses()
+        {
+            var running = new List<OfficeProcessInfo>();
+            foreach (string name in new[] { "EXCEL", "et", "wps", "wpp" })
+                foreach (var process in Process.GetProcessesByName(name))
+                    using (process)
+                    {
+                        var info = new OfficeProcessInfo { Name = name + ".exe", Id = process.Id };
+                        try { info.SessionId = process.SessionId; }
+                        catch (InvalidOperationException) { }
+                        catch (System.ComponentModel.Win32Exception) { }
+                        running.Add(info);
+                    }
+            return running;
+        }
+
+        internal static string OfficeProcessNames(IEnumerable<OfficeProcessInfo> processes)
+        {
+            return string.Join("、", processes.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase));
         }
         public void ExportUser(string file)
         {
@@ -223,6 +247,42 @@ namespace OfficeRepairTool
             using (var key = root.CreateSubKey(ClassPath)) tree.Write(key);
             if (RegistryTree.Fingerprint(ReadUser()) != RegistryTree.Fingerprint(tree)) throw new IOException("恢复校验失败，请保留备份并联系技术人员。");
         }
-        public ProbeResult Probe(string expectedExcel) { return ExcelProbe.RunIsolated(expectedExcel); }
+        internal static string DescribeApplicationTypeLibrary()
+        {
+            return DescribeTypeLibrary(ExcelProbe.ApplicationInterfaceId);
+        }
+
+        internal static string DescribeTypeLibrary(Guid interfaceId)
+        {
+            string iid = interfaceId.ToString("B").ToUpperInvariant();
+            string interfacePath = @"Interface\" + iid + @"\TypeLib";
+            const string prefix = @"Software\Classes\";
+            string[] labels = { "当前用户", "系统", "实际" };
+            RegistryHive[] hives = { RegistryHive.CurrentUser, RegistryHive.LocalMachine, RegistryHive.ClassesRoot };
+            var lines = new List<string>();
+
+
+            Guid libraryId;
+
+            for (int i = 0; i < hives.Length; i++)
+            {
+                string relative = i < 2 ? prefix : "";
+                string id = ReadValue(hives[i], View, relative + interfacePath, "");
+                string ver = ReadValue(hives[i], View, relative + interfacePath, "Version");
+                lines.Add(labels[i] + "接口： " + (string.IsNullOrEmpty(id) ? "未注册" : id + " " + ver));
+                if (Guid.TryParse(id, out libraryId) && Regex.IsMatch(ver, @"^\d+(?:\.\d+)+$"))
+                {
+                    string libraryPath = relative + @"TypeLib\" + libraryId.ToString("B") + @"\" + ver + @"\0\";
+                    foreach (string architecture in new[] { "win64", "win32" })
+                    {
+                        string path = ReadValue(hives[i], View, libraryPath + architecture, "");
+                        if (!string.IsNullOrEmpty(path)) lines.Add(labels[i] + " " + architecture + "：" + path);
+                    }
+                }
+            }
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        public ProbeResult Probe(string expectedExcel) { return ExcelProbe.RunIsolated(expectedExcel, TemplatePath); }
     }
 }

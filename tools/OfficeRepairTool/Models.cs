@@ -13,6 +13,13 @@ namespace OfficeRepairTool
         public string Version;
     }
 
+    internal sealed class OfficeProcessInfo
+    {
+        public string Name;
+        public int Id;
+        public int? SessionId;
+    }
+
     internal sealed class EnvironmentInfo
     {
         public List<OfficeInstall> Installs = new List<OfficeInstall>();
@@ -22,6 +29,7 @@ namespace OfficeRepairTool
         public string UserFingerprint = "";
         public string MachineFingerprint = "";
         public bool OfficeRunning;
+        public List<OfficeProcessInfo> OfficeProcesses = new List<OfficeProcessInfo>();
         public List<string> InstalledProductIds = new List<string>();
         public bool UsesModernLicensing;
         public LicenseState License;
