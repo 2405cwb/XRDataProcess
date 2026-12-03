@@ -1,11 +1,11 @@
 ﻿using Framework;
 using Framework.Log;
-using Framework.Other.MyGlobal;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms; // WebView2 
 using Ookii.Dialogs.WinForms;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -58,34 +58,8 @@ namespace XRDataProcess
             _ProjInfo = prjinfo;
             _ProjPath = ppath;
             _GPS = new List<MyGPS>();
-            LoadGPS();
-            //_GPS.Clear();
-            //_GPS.Add(new MyGPS() { _Lat = 42.308898, _Long = 118.872518 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.308754, _Long = 118.872751 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.30861, _Long = 118.872984 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.308466, _Long = 118.873217 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.308322, _Long = 118.87345 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.308179, _Long = 118.873683 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.308035, _Long = 118.873916 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.307891, _Long = 118.874149 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.307747, _Long = 118.874382 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.307603, _Long = 118.874614 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.307459, _Long = 118.874847 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.307315, _Long = 118.87508 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.307171, _Long = 118.875313 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.307027, _Long = 118.875546 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.306884, _Long = 118.87578 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.306741, _Long = 118.876015 });
-            //_GPS.Add(new MyGPS() { _Lat = 42.306598, _Long = 118.876249 });
-            _PointNum = _GPS.Count;
             _GPSMile = new List<MyGPS>();
-            LoadGPSMile();
-            _PointMileNum = _GPSMile.Count;
-            if (_GPS.Count > 0)
-            {
-                Lat = _GPS[0]._Lat;
-                Log = _GPS[0]._Long;
-            }
+            ReloadMatchedTrack();
             _stopflag = 1;
             button_ShowStart.BringToFront();
             //SetPanelTransparent(panel2);
@@ -132,178 +106,98 @@ namespace XRDataProcess
 
             // 格式化为 JS 数组：[[lng, lat], [lng, lat], ...]
             var points = _GPS
-                .Where(p => p._Lat > 0 && p._Long > 0) // 简单过滤一下明显的脏数据
-                .Select(p => $"[{p._Long},{p._Lat}]");
+                .Select(p => FormattableString.Invariant($"[{p._Long},{p._Lat}]"));
 
             return "[" + string.Join(",", points) + "]";
         }
 
 
 
-        // 初始化事件：添加宿主对象后，手动调用 init() 
-        private void LoadGPSMile()
+        internal async Task RefreshMatchedTrackAsync()
         {
-            if (!File.Exists(_ProjPath + @"\GPS2Mile.txt"))
+            try
             {
+                bool showRoad = !button_ShowRoad.Enabled;
+                bool showMile = !button_ShowMile.Enabled;
+                ReloadMatchedTrack();
+                var map = webView2_map.CoreWebView2;
+                if (map == null || (!showRoad && !showMile)) return;
+                await map.ExecuteScriptAsync(showRoad ? $"LoadNewProjectTrajectory({GetTrajectoryJson()});" : "ClearAll();");
+                if (showMile && _PointMileNum >= 2 && !IsDisposed)
+                    await map.ExecuteScriptAsync("ShowMile();");
+            }
+            catch (Exception ex)
+            {
+                log.Error("刷新匹配轨迹失败：" + ex);
+            }
+        }
+
+        private void ReloadMatchedTrack()
+        {
+            _GPS.Clear();
+            _GPSMile.Clear();
+            _PointCnt = _PointMileCnt = 0;
+            _PointNum = _PointMileNum = 0;
+            try
+            {
+                _GPS.AddRange(ReadMatchedTrack(_ProjPath, _ProjInfo._EndDmi));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                log.Error("读取匹配轨迹失败：" + ex);
                 return;
             }
-            string[] gpsstr = File.ReadAllLines(_ProjPath + @"\GPS2Mile.txt");
-            string[] s;
-            int oldmile = 0;
-            int mile = 0;
-            int cnt = 0;
-            int len = gpsstr.Length - 1;
-            foreach (string str in gpsstr)
+            _PointNum = _GPS.Count;
+            if (_GPS.Count < 2) return;
+
+            Lat = _GPS[0]._Lat;
+            Log = _GPS[0]._Long;
+            for (int index = 0; index < _GPS.Count; index++)
             {
-                s = str.Split(' ');
-                if (s.Length == 6)
+                MyGPS point = _GPS[index];
+                int mile = point.Station;
+                string label;
+                if (index == 0)
+                    label = string.Format("起点 K{0}+{1:D3}", mile / 1000, mile % 1000);
+                else if (index == _GPS.Count - 1)
+                    label = string.Format("终点 K{0}+{1:D3}", mile / 1000, mile % 1000);
+                else
                 {
-                    mile = int.Parse(s[5]);
-                    if (cnt == 0)
-                    {
-                        MyGPS tmp = new MyGPS();
-                        tmp._Lat = double.Parse(s[2]);
-                        tmp._Long = double.Parse(s[1]);
-                        tmp._Mile = string.Format("起点 K{0}+{1:D3}", mile / 1000, mile % 1000);
-                        _GPSMile.Add(tmp);
-                    }
-                    else if (cnt == len)
-                    {
-                        MyGPS tmp = new MyGPS();
-                        tmp._Lat = double.Parse(s[2]);
-                        tmp._Long = double.Parse(s[1]);
-                        tmp._Mile = string.Format("终点 K{0}+{1:D3}", mile / 1000, mile % 1000);
-                        _GPSMile.Add(tmp);
-                    }
-                    else
-                    {
-                        if (_ProjInfo._Direction > 0)
-                        {
-                            int tt1000 = (oldmile + 500) / 1000 * 1000;
-                            if (oldmile < tt1000 && mile >= tt1000)
-                            {
-                                MyGPS tmp = new MyGPS();
-                                tmp._Lat = double.Parse(s[2]);
-                                tmp._Long = double.Parse(s[1]);
-                                tmp._Mile = "K" + (tt1000 / 1000).ToString();
-                                _GPSMile.Add(tmp);
-                            }
-                        }
-                        else
-                        {
-                            int tt1000 = (oldmile + 500) / 1000 * 1000;
-                            if (oldmile > tt1000 && mile <= tt1000)
-                            {
-                                MyGPS tmp = new MyGPS();
-                                tmp._Lat = double.Parse(s[2]);
-                                tmp._Long = double.Parse(s[1]);
-                                tmp._Mile = "K" + (tt1000 / 1000).ToString();
-                                _GPSMile.Add(tmp);
-                            }
-                        }
-                    }
-                    oldmile = mile;
-                    ++cnt;
+                    int previous = _GPS[index - 1].Station;
+                    int kilometer = (previous + 500) / 1000 * 1000;
+                    bool crossed = _ProjInfo._Direction > 0
+                        ? previous < kilometer && mile >= kilometer
+                        : previous > kilometer && mile <= kilometer;
+                    if (!crossed) continue;
+                    label = "K" + (kilometer / 1000).ToString();
                 }
+                _GPSMile.Add(new MyGPS { _Lat = point._Lat, _Long = point._Long, _Mile = label });
             }
+            _PointMileNum = _GPSMile.Count;
         }
-        /// <summary>
-        /// 20250611 增加对于GGA格式gps文件的支持
-        /// </summary>
-        private void LoadGPS()
+
+        internal static List<MyGPS> ReadMatchedTrack(string projectPath, int endDmi)
         {
-              
-            string gpsFilePath =  findGpsFile();
-            if (string.IsNullOrEmpty(gpsFilePath))
+            string path = Path.Combine(projectPath, "GPS2Mile.txt");
+            var points = new List<MyGPS>();
+            if (!File.Exists(path)) return points;
+            foreach (string line in File.ReadLines(path))
             {
-                return;
-            }
-
-            string[] gpsLines = File.ReadAllLines(gpsFilePath);
-            MyGPS lastGps = null; // 记录上一条有效数据
-            double maxJump = 0.1; // 最大允许的经纬度跳跃（单位：度，约11公里）
-            foreach (string line in gpsLines)
-            {
-                if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("$"))
-                {
+                string[] fields = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length != 6
+                    || !double.TryParse(fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double longitude)
+                    || !double.TryParse(fields[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double latitude)
+                    || !double.TryParse(fields[4], NumberStyles.Float, CultureInfo.InvariantCulture, out double dmi)
+                    || !int.TryParse(fields[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int mile)
+                    || !(latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180)
+                    || (latitude == 0 && longitude == 0)
+                    || !(dmi >= 0 && dmi <= (endDmi > 0 ? endDmi : double.MaxValue)))
                     continue;
-                }
-                string[] fields = line.Split(',');
-                if (fields.Length < 6)
-                {
-                    continue;
-                }
-                MyGPS tgps = new MyGPS();
-                bool isValid = false;
-                if (fields[0].Contains("RMC"))
-                {
-                    if (fields.Length < 10 || fields[2] != "A")
-                    {
-                        continue;
-                    }
-                    if (!double.TryParse(fields[1], out tgps._UTC)) continue;
-                    if (!ConvertDegreesToDigital(fields[3], 2, out tgps._Lat)) continue;
-                    if (fields[4] == "S") tgps._Lat = -tgps._Lat;
-                    if (!ConvertDegreesToDigital(fields[5], 3, out tgps._Long)) continue;
-                    if (fields[6] == "W") tgps._Long = -tgps._Long;
-                    isValid = true;
-                }
-                else if (fields[0].Contains("GGA"))
-                {
-                    if (fields.Length < 10 || fields[6] == "0")
-                    {
-                        continue;
-                    }
-                    if (!double.TryParse(fields[1], out tgps._UTC)) continue;
-                    if (!ConvertDegreesToDigital(fields[2], 2, out tgps._Lat)) continue;
-                    if (fields[3] == "S") tgps._Lat = -tgps._Lat;
-                    if (!ConvertDegreesToDigital(fields[4], 3, out tgps._Long)) continue;
-                    if (fields[5] == "W") tgps._Long = -tgps._Long;
-                    isValid = true;
-                }
-                if (isValid)
-                {
-                    // 基本范围检查
-                    if (tgps._Lat < 18 || tgps._Lat > 54 || tgps._Long < 73 || tgps._Long > 136)
-                    {
-                        Console.WriteLine($"Invalid coordinate: Lat={tgps._Lat}, Long={tgps._Long}, Line={line}");
-                        continue;
-                    }
-                    // 连续性检查
-                    if (lastGps != null)
-                    {
-                        double latDiff = Math.Abs(tgps._Lat - lastGps._Lat);
-                        double lonDiff = Math.Abs(tgps._Long - lastGps._Long);
-                        if (latDiff > maxJump || lonDiff > maxJump)
-                        {
-                            Console.WriteLine($"Jump detected: Lat={tgps._Lat}, Long={tgps._Long}, Line={line}");
-                            continue;
-                        }
-                    }
-                    _GPS.Add(tgps);
-                    lastGps = tgps; // 更新上一条有效数据
-                }
+                points.Add(new MyGPS { _Lat = latitude, _Long = longitude, Station = mile });
             }
+            return points;
         }
 
-
-        private string findGpsFile()
-        {
-            string path = "";
-            string[] subpath = { "\\RoadImg\\SYN\\gps.txt", "\\StreetImg\\SYN\\gps.txt",
-                                       "\\IRIMTD\\SYN0\\gps.txt","\\IRIMTD\\SYN1\\gps.txt","\\camera0\\gps.txt","\\camera1\\gps.txt"};
-
-            for (int i = 0; i < subpath.Length; i++)
-            {
-                path = _ProjPath + subpath[i];
-                if (File.Exists(path))
-                {
-                    return path;
-                }
-            }
-            return path;
-        }
-        
         /// <summary>
         /// 地图API获取纬度接口函数
         /// </summary>
@@ -373,47 +267,9 @@ namespace XRDataProcess
             _curlng = lng;
             textBox1.Text = string.Format("{0:0.0000000},{1:0.0000000}", _curlng, _curlat);
         }
-        /// <summary>
-        /// 将度分转换为度
-        /// </summary>
-        /// <param name="inval">待转换的度分-字符串</param>
-        /// <param name="sidx">度分所占字符个数</param>
-        /// <param name="outval">转换后的度分-浮点型</param>
-        /// <returns></returns>
-        private bool ConvertDegreesToDigital(string inval, int sidx, out double outval)
-        {
-            bool res = false;
-            outval = 0;
-            if (inval == string.Empty)
-            {
-                return res;
-            }
-            try
-            {
-                int du = int.Parse(inval.Substring(0, sidx));
-                outval = double.Parse(inval.Substring(sidx));
-                outval = outval / 60;
-                outval += du;
-                res = true;
-            }
-            catch (Exception ex)
-            {
-                Framework.Other.MyGlobal.Global.g_mutex.WaitOne();
-                // Global.g_log.Write(ex, "转换GPS坐标出现异常-->inval=" + inval);
-                log.Error("转换GPS坐标出现异常-->inval=" + inval + ex.StackTrace);
-                Global.g_mutex.ReleaseMutex();
-            }
-            return res;
-        }
-        //RMC,<1>,<2>,<3>,<4>,<5>,<6>,<7>,<8>,<9>,<10>,<11>,<12>*hh
-        //<1> UTC时间，hhmmss.sss(时分秒.毫秒)格式
-        //<2> 定位状态，A=有效定位，V=无效定位
-        //<3> 纬度ddmm.mmmm(度分)格式(前面的0也将被传输)
-        //<4> 纬度半球N(北半球)或S(南半球)
-        //<5> 经度dddmm.mmmm(度分)格式(前面的0也将被传输)
-        //<6> 经度半球E(东经)或W(西经)
         public class MyGPS
         {
+            internal int Station;
             public double _UTC;//utc时间
             public double _Lat;//纬度
             public double _Long;//经度
@@ -452,6 +308,12 @@ namespace XRDataProcess
 
         private void button_ShowRoad_Click(object sender, EventArgs e)
         {
+            ReloadMatchedTrack();
+            if (_PointNum < 2)
+            {
+                MessageBox.Show(this, "暂无匹配轨迹，请先进行 GPS 桩号匹配。", "地图");
+                return;
+            }
             this.Cursor = Cursors.WaitCursor;
             button_Clear.Enabled = true;
             button_ShowRoad.Enabled = false;
@@ -467,21 +329,15 @@ namespace XRDataProcess
         }
         private void button_ShowMile_Click(object sender, EventArgs e)
         {
-            if (!File.Exists(_ProjPath + @"\GPS2Mile.txt"))
+            ReloadMatchedTrack();
+            if (_PointMileNum < 2)
             {
-                MessageBox.Show("请先进行GPS桩号匹配！");
+                MessageBox.Show(this, "暂无匹配轨迹，请先进行 GPS 桩号匹配。", "地图");
                 return;
             }
             this.Cursor = Cursors.WaitCursor;
              button_Clear.Enabled = true;
              button_ShowMile.Enabled = false;
-            _PointMileCnt = 0;
-            if (_PointMileNum < 2)
-            {
-                _GPSMile.Clear();
-                LoadGPSMile();
-                _PointMileNum = _GPSMile.Count;
-            }
             webView2_map.CoreWebView2.ExecuteScriptAsync("ShowMile();");
             this.Cursor = Cursors.Default;
         }
@@ -516,10 +372,11 @@ namespace XRDataProcess
         }
         private void button_ShowStart_Click(object sender, EventArgs e)
         {
-            if (_GPSMile.Count > 0)
+            ReloadMatchedTrack();
+            if (_PointMileNum < 2)
             {
-                Lat = _GPSMile[0]._Lat;
-                Log = _GPSMile[0]._Long;
+                MessageBox.Show(this, "暂无匹配轨迹，请先进行 GPS 桩号匹配。", "地图");
+                return;
             }
             string script = $"ShowStart({Lat}, {Log});";
             webView2_map.CoreWebView2.ExecuteScriptAsync(script);

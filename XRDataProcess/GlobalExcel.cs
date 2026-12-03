@@ -57,54 +57,9 @@ namespace XRDataProcess
                 AssetLedgerService.WriteSegmentDescriptions(projectpath, roadpart);
                 return;
             }
-            if (_Setting.needSub)
-            {
-                int oldStartMile = prjinfo._StartMile;
-                int oldEndMile = prjinfo._EndMile;
-                string[] subStr = _Setting.nowSubIndexStr.Split(',');
-                if (subStr.Length > 1)
-                {
-                    for (int t = subStr.Length - 1; t > -1; t -= 2)
-                    {
-                        //上行
-                        int num1 = int.Parse(subStr[t - 1]);
-                        int num2 = int.Parse(subStr[t]);
-                        if (prjinfo._Direction == 1)
-                        {
-
-                            prjinfo._StartMile = num1 <= num2 ? num1 : num2;
-                            prjinfo._EndMile = num1 <= num2 ? num2 : num1;
-
-                        }
-                        else
-                        {
-                            prjinfo._StartMile = num1 <= num2 ? num2 : num1;
-                            prjinfo._EndMile = num1 <= num2 ? num1 : num2;
-
-                        }
-                        //将之前 根据真实起点桩号生成的路段清除掉 加入新的
-                        roadpart.Clear();
-                        int sDmi = prjinfo.Mile2Dmi(prjinfo._StartMile);
-                        MilePart spart1 = new MilePart() { dmi = sDmi, roadtype = prjinfo._RoadType, mile = prjinfo._StartMile, roaddegree = _RoadGradeDict[prjinfo._RoadGrade], degreestr = prjinfo._RoadGrade, isPub = false, isZC = false, width = _RoadConfig.DetectWidth };
-                        roadpart.Add(spart1);
-
-                        subsectionMethod(projectpath, prjinfo, xlslen, direction, RoadGradeStr, ref roadpart, _RoadTypeDict, _RoadGradeDict);
-
-                    }
-
-                }
-
-                //prjinfo._StartMile = oldStartMile;
-                //prjinfo._EndMile = oldEndMile;
-
-            }
-            else
-            {
-                subsectionMethod(projectpath, prjinfo, xlslen, direction, RoadGradeStr, ref roadpart, _RoadTypeDict, _RoadGradeDict);
-            } 
-            if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel &&
-                xlslen == 1000 && roadpart.Count > 2
-                && !AssetLedgerService.UsesAssetSegments)
+            subsectionMethod(projectpath, prjinfo, xlslen, direction, RoadGradeStr, ref roadpart, _RoadTypeDict, _RoadGradeDict);
+            if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel
+                && _Setting.MergeShortRuralSegments && xlslen == 1000 && roadpart.Count > 2)
             {
                 MergeShortRuralEvaluationUnits(roadpart, 500.0, 1500.0);
                 for (int i = 0; i < roadpart.Count; i++)
@@ -334,43 +289,6 @@ namespace XRDataProcess
             }
 
 
-            if (_Setting.needSub)
-            {
-                for (int tt = 0; tt < roadmark.Count; ++tt)
-                {
-                    MilePart item = roadmark[tt];
-
-
-                    if (roadpart[0].dmi >= item.dmi)
-                    {
-                        if (item.roadtype != -1)
-                        {
-                            roadpart[0].roadtype = item.roadtype;
-
-                        }
-                    }
-
-                }
-                for (int ttt = roadmark.Count - 1; ttt > -1; --ttt)
-                {
-                    if (direction > 0)
-                    {
-                        if (roadmark[ttt].mile < prjinfo._StartMile || roadmark[ttt].mile > prjinfo._EndMile)
-                        {
-                            roadmark.RemoveAt(ttt);
-                        }
-                    }
-                    else
-                    {
-                        if (roadmark[ttt].mile > prjinfo._StartMile || roadmark[ttt].mile < prjinfo._EndMile)
-                        {
-                            roadmark.RemoveAt(ttt);
-                        }
-                    }
-
-
-                }
-            }
             MilePart spart = new MilePart();
             spart = roadpart[0];
 
@@ -591,388 +509,144 @@ namespace XRDataProcess
         public static void GetAllMilePartD(string projectpath, ProjectInfo prjinfo, double xlslen, int direction, string[] RoadGradeStr,
     ref List<MilePartD> roadpart, Dictionary<string, int> _RoadTypeDict, Dictionary<string, int> _RoadGradeDict)
         {
-            if (_Setting.needSub)
+            //获取打标的信息
+            string filename = projectpath + "\\RoadStatuMarkInfo.txt";
+            List<MilePartD> roadmark = new List<MilePartD>();
+            if (File.Exists(filename)&&!_Setting.banMarkSign)
             {
-
-
-                int oldStartMile = prjinfo._StartMile;
-                int oldEndMile = prjinfo._EndMile;
-
-                string[] subStr = _Setting.nowSubIndexStr.Split(',');
-
-
-                if (subStr.Length > 1)
+                string[] disinfo = File.ReadAllLines(filename, Encoding.UTF8);
+                foreach (string line in disinfo)
                 {
-
-                    for (int t = subStr.Length - 1; t > -1; t -= 2)
+                    MilePartD markinfo = new MilePartD();
+                    if (line.Contains("路面材质"))
                     {
-                        //上行
-                        int num1 = int.Parse(subStr[t - 1]);
-                        int num2 = int.Parse(subStr[t]);
-                        if (prjinfo._Direction == 1)
+                        string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
+                        string roadtype = s[s.Length - 1];
+
+                        //重庆农村路有砂石路面病害类型，其他规范没有
+                        if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadChongqing))
                         {
-
-                            prjinfo._StartMile = num1 <= num2 ? num1 : num2;
-                            prjinfo._EndMile = num1 <= num2 ? num2 : num1;
-
-                        }
-                        else
-                        {
-                            prjinfo._StartMile = num1 <= num2 ? num2 : num1;
-                            prjinfo._EndMile = num1 <= num2 ? num1 : num2;
-
-                        }
-                        //将之前 根据真实起点桩号生成的路段清除掉 加入新的
-                        roadpart.Clear();
-
-                        MilePartD spart1 = new MilePartD() { dmi = 0, roadtype = prjinfo._RoadType, mile = prjinfo._StartMile, roaddegree = _RoadGradeDict[prjinfo._RoadGrade], degreestr = prjinfo._RoadGrade };
-                        roadpart.Add(spart1);
-                        //获取打标的信息
-                        string filename = projectpath + "\\RoadStatuMarkInfo.txt";
-                        List<MilePartD> roadmark = new List<MilePartD>();
-                        if (File.Exists(filename)&&!_Setting.banMarkSign)
-                        {
-                            string[] disinfo = File.ReadAllLines(filename, Encoding.UTF8);
-                            foreach (string line in disinfo)
-                            {
-                                MilePartD markinfo = new MilePartD();
-                                if (line.Contains("路面材质"))
-                                {
-                                    string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
-                                    string roadtype = s[s.Length - 1];
-
-                                    //重庆农村路有砂石路面病害类型，其他规范没有
-                                    if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadChongqing))
-                                    {
-                                        int dmival = Convert.ToInt32(s[2]);
-                                        markinfo.dmi = dmival;
-                                        markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                                        markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
-                                        //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
-                                        markinfo.degreestr = prjinfo._RoadGrade;
-                                        markinfo.roadcross = -1;
-                                        roadmark.Add(markinfo);
-                                    }
-                                    //低等级农村公路
-                                    else if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel))
-                                    {
-                                        int dmival = Convert.ToInt32(s[2]);
-                                        markinfo.dmi = dmival;
-                                        markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                                        markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
-                                        //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
-                                        markinfo.degreestr = prjinfo._RoadGrade;
-                                        markinfo.roadcross = -1;
-                                        roadmark.Add(markinfo);
-                                    }
-                                }
-                                else if (line.Contains("公路等级"))
-                                {
-                                    string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
-                                    int dmival = Convert.ToInt32(s[2]);
-                                    markinfo.dmi = dmival;
-                                    markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                                    //markinfo.roadtype = roadmark[roadmark.Count - 1].roadtype;
-                                    markinfo.roaddegree = _RoadGradeDict[s[s.Length - 1].Replace("主干路次干路", "主干路")];
-                                    markinfo.degreestr = s[s.Length - 1];
-                                    markinfo.roadcross = -1;
-                                    roadmark.Add(markinfo);
-                                }
-                                else if (line.Contains("路面单元"))
-                                {
-                                    string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
-                                    string roadcross = s[s.Length - 1];
-
-                                    int dmival = Convert.ToInt32(s[2]);
-                                    markinfo.dmi = dmival;
-                                    markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                                    //markinfo.roadtype = roadmark[roadmark.Count - 1].roadtype;
-                                    //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
-                                    //markinfo.degreestr = roadmark[roadmark.Count - 1].degreestr;
-                                    markinfo.roadcross = 1;
-                                    roadmark.Add(markinfo);
-                                }
-                            }
-                        }
-
-                        if (direction > 0)//升序
-                        {
-                            roadmark.Sort(delegate (MilePartD x, MilePartD y) { return x.mile.CompareTo(y.mile); });
-                        }
-                        else if (direction < 0)//降序
-                        {
-                            roadmark.Sort(delegate (MilePartD x, MilePartD y) { return y.mile.CompareTo(x.mile); });
-                        }
-
-                        //分区间
-                        MilePartD spart = new MilePartD();
-                        spart = roadpart[0];
-                        if (roadmark.Count > 0 && roadmark[0].mile == spart.mile)
-                        {
-                            if (roadmark[0].roaddegree != -1)
-                            {
-                                spart.roaddegree = roadmark[0].roaddegree;
-                                spart.degreestr = roadmark[0].degreestr;
-                            }
-                            if (roadmark[0].roadtype != -1)
-                            {
-                                spart.roadtype = roadmark[0].roadtype;
-                            }
-                        }
-                        double curmile = spart.mile;
-
-                        //上行时 当前桩号=上一个桩号 + 区间长度
-                        //下行时 当前桩号=上一个桩号 - 区间长度
-
-                        while (direction * (prjinfo._EndMile - curmile) > 0)
-                        {
-                            MilePartD pmile = new MilePartD();
-                            curmile = curmile + direction * xlslen;
-                            //if (direction > 0)
-                            //{
-                            //    curmile = (curmile / xlslen + direction) * xlslen;
-                            //}
-                            //else
-                            //{
-                            //    curmile = ((curmile + xlslen - 1) / xlslen + direction) * xlslen;
-                            //}
-                            if (direction * (prjinfo._EndMile - curmile) < 0)
-                            {
-                                curmile = prjinfo._EndMile;
-                            }
-                            pmile.mile = curmile;
-                            pmile.roadtype = spart.roadtype;
-                            pmile.roaddegree = spart.roaddegree;
-                            pmile.degreestr = spart.degreestr;
-                            roadpart.Add(pmile);
-                        }
-
-
-                        //由打标的信息，再将区间隔断
-                        if (roadmark.Count > 0)
-                        {
-                            int roadtype = spart.roadtype;
-                            int roaddegree = spart.roaddegree;
-                            string degreestr = spart.degreestr;
-                            if (roadmark[0].mile == spart.mile)
-                            {
-                                if (roadmark[0].roaddegree != -1)
-                                {
-                                    spart.roaddegree = roadmark[0].roaddegree;
-                                    spart.degreestr = roadmark[0].degreestr;
-                                }
-                                if (roadmark[0].roadtype != -1)
-                                {
-                                    spart.roadtype = roadmark[0].roadtype;
-                                }
-                                roadtype = spart.roadtype;
-                                roaddegree = spart.roaddegree;
-                                degreestr = spart.degreestr;
-                                roadpart[0] = spart;
-                            }
-
-                            for (int i = 1, j = 0; i < roadpart.Count; i++)
-                            {
-                                while (j < roadmark.Count &&
-                                    ((direction > 0 && roadpart[i - 1].mile <= roadmark[j].mile && roadpart[i].mile > roadmark[j].mile)
-                                    || (direction < 0 && roadpart[i - 1].mile >= roadmark[j].mile && roadpart[i].mile < roadmark[j].mile)))
-                                {
-                                    if (roadmark[j].roaddegree != -1)
-                                    {
-                                        if (roadpart[i - 1].roaddegree != roadmark[j].roaddegree)
-                                        {
-                                            roaddegree = roadmark[j].roaddegree;
-                                            degreestr = roadmark[j].degreestr;
-                                            roadpart.Insert(i, roadmark[j]);
-                                        }
-                                        else
-                                        {
-                                            roadpart[i - 1].roaddegree = roadmark[j].roaddegree;
-                                            roadpart[i - 1].degreestr = roadmark[j].degreestr;
-                                        }
-                                    }
-                                    if (roadmark[j].roadtype != -1)
-                                    {
-                                        if (roadpart[i - 1].roadtype != roadmark[j].roadtype)
-                                        {
-                                            roadtype = roadmark[j].roadtype;
-                                            roadpart.Insert(i, roadmark[j]);
-                                        }
-                                        else
-                                        {
-                                            roadpart[i - 1].roadtype = roadmark[j].roadtype;
-                                        }
-                                    }
-                                    if (roadmark[j].roadcross != -1) //新增 如果有路口标记 也分割
-                                    {
-                                        roadpart.Insert(i, roadmark[j]);
-                                    }
-                                    j++;
-                                }
-                                roadpart[i].roaddegree = roaddegree;
-                                roadpart[i].degreestr = degreestr;
-                                roadpart[i].roadtype = roadtype;
-                            }
-                        }
-
-                        if (roadpart.Count < 2) return;
-                        for (int i = 0; i < roadpart.Count - 1; ++i)
-                        {
-                            if (roadpart[i].mile == roadpart[i + 1].mile)
-                            {
-                                roadpart.RemoveAt(i--);
-                            }
-                        }
-
-                        List<string> degreeinfo = new List<string>();
-                        int tdegree = roadpart[0].roaddegree;
-                        string tdegreestr = RoadGradeStr[roadpart[0].roaddegree];
-                        double tsmile = roadpart[0].mile;
-                        double temile = 0;
-
-                        //处理如果该检测路段有多个公路等级
-                        foreach (MilePartD tpart in roadpart)
-                        {
-                            temile = tpart.mile;
-                            //取第一个路段为参照点，如果不是该路段等级，？？？
-                            if (tdegree != tpart.roaddegree)
-                            {
-                                degreeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, tdegreestr));
-                                tdegree = tpart.roaddegree;
-                                tdegreestr = RoadGradeStr[tpart.roaddegree];
-                                tsmile = tpart.mile;
-                            }
-                        }
-                        degreeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, tdegreestr));
-                        File.WriteAllLines(projectpath + "\\DegreeInfo.txt", degreeinfo.ToArray(), Encoding.UTF8);
-
-                        if (roadpart.Count < 1) return;
-                        List<string> typeinfo = new List<string>();
-                        int ttype = roadpart[0].roadtype;
-                        string ttypestr = _RoadTypeExcelStr[roadpart[0].roadtype];
-                        tsmile = roadpart[0].mile;
-                        temile = 0;
-                        foreach (MilePartD tpart in roadpart)
-                        {
-                            temile = tpart.mile;
-                            if (ttype != tpart.roadtype)
-                            {
-                                typeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, ttypestr));
-                                ttype = tpart.roadtype;
-                                ttypestr = _RoadTypeExcelStr[tpart.roadtype];
-                                tsmile = tpart.mile;
-                            }
-                        }
-                        typeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, ttypestr));
-                        File.WriteAllLines(projectpath + "\\RoadTypeInfo.txt", typeinfo.ToArray(), Encoding.UTF8);
-
-                        for (int i = 0; i < roadpart.Count; ++i)
-                        {
-                            roadpart[i].dmi = prjinfo.Mile2Dmi(roadpart[i].mile);
-                        }
-
-
-                    }
-
-                }
-                prjinfo._StartMile = oldStartMile;
-                prjinfo._EndMile = oldEndMile;
-
-            }
-
-
-            else
-            {
-                //获取打标的信息
-                string filename = projectpath + "\\RoadStatuMarkInfo.txt";
-                List<MilePartD> roadmark = new List<MilePartD>();
-                if (File.Exists(filename)&&!_Setting.banMarkSign)
-                {
-                    string[] disinfo = File.ReadAllLines(filename, Encoding.UTF8);
-                    foreach (string line in disinfo)
-                    {
-                        MilePartD markinfo = new MilePartD();
-                        if (line.Contains("路面材质"))
-                        {
-                            string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
-                            string roadtype = s[s.Length - 1];
-
-                            //重庆农村路有砂石路面病害类型，其他规范没有
-                            if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadChongqing))
-                            {
-                                int dmival = Convert.ToInt32(s[2]);
-                                markinfo.dmi = dmival;
-                                markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                                markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
-                                //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
-                                markinfo.degreestr = prjinfo._RoadGrade;
-                                markinfo.roadcross = -1;
-                                roadmark.Add(markinfo);
-                            }
-                            //低等级农村公路
-                            else if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel))
-                            {
-                                int dmival = Convert.ToInt32(s[2]);
-                                markinfo.dmi = dmival;
-                                markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                                markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
-                                //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
-                                markinfo.degreestr = prjinfo._RoadGrade;
-                                markinfo.roadcross = -1;
-                                roadmark.Add(markinfo);
-                            }
-                            else if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadHunan))
-                            {
-                                int dmival = Convert.ToInt32(s[2]);
-                                markinfo.dmi = dmival;
-                                markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                                markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
-                                //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
-                                markinfo.degreestr = prjinfo._RoadGrade;
-                                markinfo.roadcross = -1;
-                                roadmark.Add(markinfo);
-                            }
-                        }
-                        else if (line.Contains("公路等级"))
-                        {
-                            string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
                             int dmival = Convert.ToInt32(s[2]);
                             markinfo.dmi = dmival;
                             markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                            //markinfo.roadtype = roadmark[roadmark.Count - 1].roadtype;
-                            markinfo.roaddegree = _RoadGradeDict[s[s.Length - 1].Replace("主干路次干路", "主干路")];
-                            markinfo.degreestr = s[s.Length - 1];
+                            markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
+                            //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
+                            markinfo.degreestr = prjinfo._RoadGrade;
                             markinfo.roadcross = -1;
                             roadmark.Add(markinfo);
                         }
-                        else if (line.Contains("路面单元"))
+                        //低等级农村公路
+                        else if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel))
                         {
-                            string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
-                            string roadcross = s[s.Length - 1];
-
                             int dmival = Convert.ToInt32(s[2]);
                             markinfo.dmi = dmival;
                             markinfo.mile = prjinfo.Dmi2Mile(dmival);
-                            //markinfo.roadtype = roadmark[roadmark.Count - 1].roadtype;
+                            markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
                             //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
-                            //markinfo.degreestr = roadmark[roadmark.Count - 1].degreestr;
-                            markinfo.roadcross = 1;
+                            markinfo.degreestr = prjinfo._RoadGrade;
+                            markinfo.roadcross = -1;
+                            roadmark.Add(markinfo);
+                        }
+                        else if (roadtype == "沥青" || roadtype == "水泥" || (roadtype == "砂石" && _Setting.ParmStyle == StandardParmType.RuralRoadHunan))
+                        {
+                            int dmival = Convert.ToInt32(s[2]);
+                            markinfo.dmi = dmival;
+                            markinfo.mile = prjinfo.Dmi2Mile(dmival);
+                            markinfo.roadtype = _RoadTypeDict[s[s.Length - 1]];
+                            //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
+                            markinfo.degreestr = prjinfo._RoadGrade;
+                            markinfo.roadcross = -1;
                             roadmark.Add(markinfo);
                         }
                     }
-                }
+                    else if (line.Contains("公路等级"))
+                    {
+                        string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
+                        int dmival = Convert.ToInt32(s[2]);
+                        markinfo.dmi = dmival;
+                        markinfo.mile = prjinfo.Dmi2Mile(dmival);
+                        //markinfo.roadtype = roadmark[roadmark.Count - 1].roadtype;
+                        markinfo.roaddegree = _RoadGradeDict[s[s.Length - 1].Replace("主干路次干路", "主干路")];
+                        markinfo.degreestr = s[s.Length - 1];
+                        markinfo.roadcross = -1;
+                        roadmark.Add(markinfo);
+                    }
+                    else if (line.Contains("路面单元"))
+                    {
+                        string[] s = line.Split(" :".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
+                        string roadcross = s[s.Length - 1];
 
-                if (direction > 0)//升序
-                {
-                    roadmark.Sort(delegate (MilePartD x, MilePartD y) { return x.mile.CompareTo(y.mile); });
+                        int dmival = Convert.ToInt32(s[2]);
+                        markinfo.dmi = dmival;
+                        markinfo.mile = prjinfo.Dmi2Mile(dmival);
+                        //markinfo.roadtype = roadmark[roadmark.Count - 1].roadtype;
+                        //markinfo.roaddegree = roadmark[roadmark.Count - 1].roaddegree;
+                        //markinfo.degreestr = roadmark[roadmark.Count - 1].degreestr;
+                        markinfo.roadcross = 1;
+                        roadmark.Add(markinfo);
+                    }
                 }
-                else if (direction < 0)//降序
+            }
+
+            if (direction > 0)//升序
+            {
+                roadmark.Sort(delegate (MilePartD x, MilePartD y) { return x.mile.CompareTo(y.mile); });
+            }
+            else if (direction < 0)//降序
+            {
+                roadmark.Sort(delegate (MilePartD x, MilePartD y) { return y.mile.CompareTo(x.mile); });
+            }
+            MilePartD spart = new MilePartD();
+            spart = roadpart[0];
+            if (roadmark.Count > 0 && roadmark[0].mile == spart.mile)
+            {
+                if (roadmark[0].roaddegree != -1)
                 {
-                    roadmark.Sort(delegate (MilePartD x, MilePartD y) { return y.mile.CompareTo(x.mile); });
+                    spart.roaddegree = roadmark[0].roaddegree;
+                    spart.degreestr = roadmark[0].degreestr;
                 }
-                MilePartD spart = new MilePartD();
-                spart = roadpart[0];
-                if (roadmark.Count > 0 && roadmark[0].mile == spart.mile)
+                if (roadmark[0].roadtype != -1)
+                {
+                    spart.roadtype = roadmark[0].roadtype;
+                }
+            }
+            double curmile = spart.mile;
+
+            //上行时 当前桩号=上一个桩号 + 区间长度
+            //下行时 当前桩号=上一个桩号 - 区间长度
+            while (direction * (prjinfo._EndMile - curmile) > 0)
+            {
+                MilePartD pmile = new MilePartD();
+                curmile = curmile + direction * xlslen;
+                /*if (direction > 0)
+                  {
+                      curmile = (curmile / xlslen + direction) * xlslen;
+                  }
+                  else
+                  {
+                      curmile = ((curmile + xlslen - 1) / xlslen + direction) * xlslen;
+                  }*/
+                if (direction * (prjinfo._EndMile - curmile) < 0)
+                {
+                    curmile = prjinfo._EndMile;
+                }
+                // curmile = (float)Math.Round(curmile, 1);
+                pmile.mile = curmile;
+                pmile.roadtype = spart.roadtype;
+                pmile.roaddegree = spart.roaddegree;
+                pmile.degreestr = spart.degreestr;
+                roadpart.Add(pmile);
+            }
+
+
+
+            //由打标的信息，再将区间隔断
+            if (roadmark.Count > 0)
+            {
+                int roadtype = spart.roadtype;
+                int roaddegree = spart.roaddegree;
+                string degreestr = spart.degreestr;
+                if (roadmark[0].mile == spart.mile)
                 {
                     if (roadmark[0].roaddegree != -1)
                     {
@@ -983,159 +657,110 @@ namespace XRDataProcess
                     {
                         spart.roadtype = roadmark[0].roadtype;
                     }
-                }
-                double curmile = spart.mile;
-
-                //上行时 当前桩号=上一个桩号 + 区间长度
-                //下行时 当前桩号=上一个桩号 - 区间长度 
-                while (direction * (prjinfo._EndMile - curmile) > 0)
-                {
-                    MilePartD pmile = new MilePartD();
-                    curmile = curmile + direction * xlslen;
-                    /*if (direction > 0)
-                      {
-                          curmile = (curmile / xlslen + direction) * xlslen;
-                      }
-                      else
-                      {
-                          curmile = ((curmile + xlslen - 1) / xlslen + direction) * xlslen;
-                      }*/
-                    if (direction * (prjinfo._EndMile - curmile) < 0)
-                    {
-                        curmile = prjinfo._EndMile;
-                    }
-                    // curmile = (float)Math.Round(curmile, 1);
-                    pmile.mile = curmile;
-                    pmile.roadtype = spart.roadtype;
-                    pmile.roaddegree = spart.roaddegree;
-                    pmile.degreestr = spart.degreestr;
-                    roadpart.Add(pmile);
+                    roadtype = spart.roadtype;
+                    roaddegree = spart.roaddegree;
+                    degreestr = spart.degreestr;
+                    roadpart[0] = spart;
                 }
 
-
-
-                //由打标的信息，再将区间隔断
-                if (roadmark.Count > 0)
+                for (int i = 1, j = 0; i < roadpart.Count; i++)
                 {
-                    int roadtype = spart.roadtype;
-                    int roaddegree = spart.roaddegree;
-                    string degreestr = spart.degreestr;
-                    if (roadmark[0].mile == spart.mile)
+                    while (j < roadmark.Count &&
+                        ((direction > 0 && roadpart[i - 1].mile <= roadmark[j].mile && roadpart[i].mile > roadmark[j].mile)
+                        || (direction < 0 && roadpart[i - 1].mile >= roadmark[j].mile && roadpart[i].mile < roadmark[j].mile)))
                     {
-                        if (roadmark[0].roaddegree != -1)
+                        if (roadmark[j].roaddegree != -1)
                         {
-                            spart.roaddegree = roadmark[0].roaddegree;
-                            spart.degreestr = roadmark[0].degreestr;
-                        }
-                        if (roadmark[0].roadtype != -1)
-                        {
-                            spart.roadtype = roadmark[0].roadtype;
-                        }
-                        roadtype = spart.roadtype;
-                        roaddegree = spart.roaddegree;
-                        degreestr = spart.degreestr;
-                        roadpart[0] = spart;
-                    }
-
-                    for (int i = 1, j = 0; i < roadpart.Count; i++)
-                    {
-                        while (j < roadmark.Count &&
-                            ((direction > 0 && roadpart[i - 1].mile <= roadmark[j].mile && roadpart[i].mile > roadmark[j].mile)
-                            || (direction < 0 && roadpart[i - 1].mile >= roadmark[j].mile && roadpart[i].mile < roadmark[j].mile)))
-                        {
-                            if (roadmark[j].roaddegree != -1)
+                            if (roadpart[i - 1].roaddegree != roadmark[j].roaddegree)
                             {
-                                if (roadpart[i - 1].roaddegree != roadmark[j].roaddegree)
-                                {
-                                    roaddegree = roadmark[j].roaddegree;
-                                    degreestr = roadmark[j].degreestr;
-                                    roadpart.Insert(i, roadmark[j]);
-                                }
-                                else
-                                {
-                                    roadpart[i - 1].roaddegree = roadmark[j].roaddegree;
-                                    roadpart[i - 1].degreestr = roadmark[j].degreestr;
-                                }
-                            }
-                            if (roadmark[j].roadtype != -1)
-                            {
-                                if (roadpart[i - 1].roadtype != roadmark[j].roadtype)
-                                {
-                                    roadtype = roadmark[j].roadtype;
-                                    roadpart.Insert(i, roadmark[j]);
-                                }
-                                else
-                                {
-                                    roadpart[i - 1].roadtype = roadmark[j].roadtype;
-                                }
-                            }
-                            if (roadmark[j].roadcross != -1) //新增 如果有路口标记 也分割
-                            {
+                                roaddegree = roadmark[j].roaddegree;
+                                degreestr = roadmark[j].degreestr;
                                 roadpart.Insert(i, roadmark[j]);
                             }
-                            j++;
+                            else
+                            {
+                                roadpart[i - 1].roaddegree = roadmark[j].roaddegree;
+                                roadpart[i - 1].degreestr = roadmark[j].degreestr;
+                            }
                         }
-                        roadpart[i].roaddegree = roaddegree;
-                        roadpart[i].degreestr = degreestr;
-                        roadpart[i].roadtype = roadtype;
+                        if (roadmark[j].roadtype != -1)
+                        {
+                            if (roadpart[i - 1].roadtype != roadmark[j].roadtype)
+                            {
+                                roadtype = roadmark[j].roadtype;
+                                roadpart.Insert(i, roadmark[j]);
+                            }
+                            else
+                            {
+                                roadpart[i - 1].roadtype = roadmark[j].roadtype;
+                            }
+                        }
+                        if (roadmark[j].roadcross != -1) //新增 如果有路口标记 也分割
+                        {
+                            roadpart.Insert(i, roadmark[j]);
+                        }
+                        j++;
                     }
+                    roadpart[i].roaddegree = roaddegree;
+                    roadpart[i].degreestr = degreestr;
+                    roadpart[i].roadtype = roadtype;
                 }
+            }
 
-                if (roadpart.Count < 2) return;
-                for (int i = 0; i < roadpart.Count - 1; ++i)
+            if (roadpart.Count < 2) return;
+            for (int i = 0; i < roadpart.Count - 1; ++i)
+            {
+                if (roadpart[i].mile == roadpart[i + 1].mile)
                 {
-                    if (roadpart[i].mile == roadpart[i + 1].mile)
-                    {
-                        roadpart.RemoveAt(i--);
-                    }
+                    roadpart.RemoveAt(i--);
                 }
+            }
 
-                List<string> degreeinfo = new List<string>();
-                int tdegree = roadpart[0].roaddegree;
-                string tdegreestr = RoadGradeStr[roadpart[0].roaddegree];
-                double tsmile = roadpart[0].mile;
-                double temile = 0;
+            List<string> degreeinfo = new List<string>();
+            int tdegree = roadpart[0].roaddegree;
+            string tdegreestr = RoadGradeStr[roadpart[0].roaddegree];
+            double tsmile = roadpart[0].mile;
+            double temile = 0;
 
-                //处理如果该检测路段有多个公路等级
-                foreach (MilePartD tpart in roadpart)
+            //处理如果该检测路段有多个公路等级
+            foreach (MilePartD tpart in roadpart)
+            {
+                temile = tpart.mile;
+                //取第一个路段为参照点，如果不是该路段等级，？？？
+                if (tdegree != tpart.roaddegree)
                 {
-                    temile = tpart.mile;
-                    //取第一个路段为参照点，如果不是该路段等级，？？？
-                    if (tdegree != tpart.roaddegree)
-                    {
-                        degreeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, tdegreestr));
-                        tdegree = tpart.roaddegree;
-                        tdegreestr = RoadGradeStr[tpart.roaddegree];
-                        tsmile = tpart.mile;
-                    }
+                    degreeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, tdegreestr));
+                    tdegree = tpart.roaddegree;
+                    tdegreestr = RoadGradeStr[tpart.roaddegree];
+                    tsmile = tpart.mile;
                 }
-                degreeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, tdegreestr));
-                File.WriteAllLines(projectpath + "\\DegreeInfo.txt", degreeinfo.ToArray(), Encoding.UTF8);
+            }
+            degreeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, tdegreestr));
+            File.WriteAllLines(projectpath + "\\DegreeInfo.txt", degreeinfo.ToArray(), Encoding.UTF8);
 
-                if (roadpart.Count < 1) return;
-                List<string> typeinfo = new List<string>();
-                int ttype = roadpart[0].roadtype;
-                string ttypestr = _RoadTypeExcelStr[roadpart[0].roadtype];
-                tsmile = roadpart[0].mile;
-                temile = 0;
-                foreach (MilePartD tpart in roadpart)
+            if (roadpart.Count < 1) return;
+            List<string> typeinfo = new List<string>();
+            int ttype = roadpart[0].roadtype;
+            string ttypestr = _RoadTypeExcelStr[roadpart[0].roadtype];
+            tsmile = roadpart[0].mile;
+            temile = 0;
+            foreach (MilePartD tpart in roadpart)
+            {
+                temile = tpart.mile;
+                if (ttype != tpart.roadtype)
                 {
-                    temile = tpart.mile;
-                    if (ttype != tpart.roadtype)
-                    {
-                        typeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, ttypestr));
-                        ttype = tpart.roadtype;
-                        ttypestr = _RoadTypeExcelStr[tpart.roadtype];
-                        tsmile = tpart.mile;
-                    }
+                    typeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, ttypestr));
+                    ttype = tpart.roadtype;
+                    ttypestr = _RoadTypeExcelStr[tpart.roadtype];
+                    tsmile = tpart.mile;
                 }
-                typeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, ttypestr));
-                File.WriteAllLines(projectpath + "\\RoadTypeInfo.txt", typeinfo.ToArray(), Encoding.UTF8);
+            }
+            typeinfo.Add(string.Format("{0:0.000}-{1:0.000}km{2}", tsmile * 0.001, temile * 0.001, ttypestr));
+            File.WriteAllLines(projectpath + "\\RoadTypeInfo.txt", typeinfo.ToArray(), Encoding.UTF8);
 
-                for (int i = 0; i < roadpart.Count; ++i)
-                {
-                    roadpart[i].dmi = prjinfo.Mile2Dmi(roadpart[i].mile);
-                }
+            for (int i = 0; i < roadpart.Count; ++i)
+            {
+                roadpart[i].dmi = prjinfo.Mile2Dmi(roadpart[i].mile);
             }
 
 
@@ -2390,6 +2015,13 @@ namespace XRDataProcess
             double[] sval, int[] smile, ref Disease[] arrdis,
             ref Disease[] arrdisrepair, double[] rutthresh, List<MilePart> mileSelct, double[] svalR = null, bool IsCity = false)
         {
+            GetAllDis(projectpath, prjinfo, direction, RoadGradeDict, sval, smile, ref arrdis, ref arrdisrepair, rutthresh, mileSelct, svalR, IsCity, false);
+        }
+
+        internal static void GetAllDis(string projectpath, ProjectInfo prjinfo, int direction, Dictionary<string, int> RoadGradeDict,
+            double[] sval, int[] smile, ref Disease[] arrdis, ref Disease[] arrdisrepair, double[] rutthresh,
+            List<MilePart> mileSelct, double[] svalR, bool IsCity, bool strict)
+        {
             try
             {
                 int allMileLen = mileSelct.Count - 1;
@@ -2516,9 +2148,9 @@ namespace XRDataProcess
 
                                     throw ex;
                                 }
-                                catch (Exception)
+                                catch (Exception ex)
                                 {
-
+                                    if (strict) throw new InvalidDataException("无法读取病害文件：" + disfile, ex);
                                     string errval = string.Format("病害导入错误：{0}\r\n", disfile);
                                     File.AppendAllText(errlog, errval, Encoding.UTF8);
 
@@ -2695,8 +2327,9 @@ namespace XRDataProcess
                     Array.Sort(arrdisrepair, delegate (Disease x, Disease y) { return y.m_mile.CompareTo(x.m_mile); });
                 }
             }
-            catch (System.Exception ex)
+            catch (System.Exception)
             {
+                if (strict) throw;
             }
 
         }
@@ -3172,6 +2805,44 @@ namespace XRDataProcess
         }
 
         //获取工程中IRI数值
+        // 单通道以工程中的实际数据目录为准，双通道仍要求两侧齐全。
+        internal static int PrimaryMeasurementSide(string root, string channelPrefix, bool dual)
+        {
+            if (dual || string.IsNullOrEmpty(root) || Directory.Exists(Path.Combine(root, channelPrefix + "0")))
+                return 0;
+            return Directory.Exists(Path.Combine(root, channelPrefix + "1")) ? 1 : 0;
+        }
+
+        internal static int PrimaryIriSide(ProjectInfo project, string projectPath)
+        {
+            return string.IsNullOrEmpty(projectPath) ? 0 :
+                PrimaryMeasurementSide(Path.Combine(projectPath, "IRIMTD"), "DAQ", project._IsDIRIMTD);
+        }
+
+        internal static IEnumerable<int> MeasurementSides(string root, string prefix, bool dual)
+        {
+            yield return PrimaryMeasurementSide(root, prefix, dual);
+            if (dual) yield return 1;
+        }
+
+        internal static string MeasurementConfigurationIssue(string root, string prefix, bool enabled, bool dual, string label)
+        {
+            bool left = Directory.Exists(Path.Combine(root, prefix + "0"));
+            bool right = Directory.Exists(Path.Combine(root, prefix + "1"));
+            if ((!enabled && (left || right)) || (enabled && (dual ? !left || !right : left == right)))
+            {
+                string channels = left && right ? "双侧" : left ? "仅左侧" : right ? "仅右侧" : "缺少通道";
+                return label + "：" + channels + "，与 Setting.ini 不一致。";
+            }
+            return null;
+        }
+
+        internal static bool HasMeasurementFile(string path)
+        {
+            FileInfo file = new FileInfo(path);
+            return file.Exists && file.Length > 0;
+        }
+
         public static bool GetIRIMeanVal(ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, ref double[] lval, ref double[] rval, bool IsShow = false)
         {
             if (lval != null) lval = null;
@@ -3179,7 +2850,7 @@ namespace XRDataProcess
             if (!prjinfo._IsIRIMTD) return false;
             string[] LStrs = null;
             string[] RStrs = null;
-            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ0\IRI_{1}m.txt", prjdir.FullName, 10);
+            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ{1}\IRI_10m.txt", prjdir.FullName, PrimaryIriSide(prjinfo, prjdir.FullName));
             string RIRIfrname = string.Format(@"{0}\IRIMTD\DAQ1\IRI_{1}m.txt", prjdir.FullName, 10);
             if (File.Exists(LIRIfrname))
             {
@@ -3491,7 +3162,7 @@ namespace XRDataProcess
 
             string[] LStrs = null;
             string[] RStrs = null;
-            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ0\Speed_{1}m.txt", prjdir.FullName, 10);
+            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ{1}\Speed_10m.txt", prjdir.FullName, PrimaryIriSide(prjinfo, prjdir.FullName));
             string RIRIfrname = string.Format(@"{0}\IRIMTD\DAQ1\Speed_{1}m.txt", prjdir.FullName, 10);
             if (File.Exists(LIRIfrname))
             {
@@ -3661,7 +3332,7 @@ namespace XRDataProcess
 
             string[] LStrs = null;
             string[] RStrs = null;
-            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ0\Speed_{1}m.txt", prjdir.FullName, 10);
+            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ{1}\Speed_10m.txt", prjdir.FullName, PrimaryIriSide(prjinfo, prjdir.FullName));
             string RIRIfrname = string.Format(@"{0}\IRIMTD\DAQ1\Speed_{1}m.txt", prjdir.FullName, 10);
             if (File.Exists(LIRIfrname))
             {
@@ -3813,7 +3484,7 @@ namespace XRDataProcess
 
             string[] LIRIStrs = null;
             string[] RIRIStrs = null;
-            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ0\IRI_{1}m.txt", prjdir.FullName, 10);
+            string LIRIfrname = string.Format(@"{0}\IRIMTD\DAQ{1}\IRI_10m.txt", prjdir.FullName, PrimaryIriSide(prjinfo, prjdir.FullName));
             string RIRIfrname = string.Format(@"{0}\IRIMTD\DAQ1\IRI_{1}m.txt", prjdir.FullName, 10);
             if (File.Exists(LIRIfrname))
             {
@@ -3861,7 +3532,7 @@ namespace XRDataProcess
 
             string[] LSpeedStrs = null;
             string[] RSpeedStrs = null;
-            string LSpeedfrname = string.Format(@"{0}\IRIMTD\DAQ0\Speed_{1}m.txt", prjdir.FullName, 10);
+            string LSpeedfrname = string.Format(@"{0}\IRIMTD\DAQ{1}\Speed_10m.txt", prjdir.FullName, PrimaryIriSide(prjinfo, prjdir.FullName));
             string RSpeedfrname = string.Format(@"{0}\IRIMTD\DAQ1\Speed_{1}m.txt", prjdir.FullName, 10);
             if (File.Exists(LSpeedfrname))
             {
@@ -4147,7 +3818,8 @@ namespace XRDataProcess
 
             String[] LStrs = null;
             String[] RStrs = null;
-            string LRutfrname = string.Format(@"{0}\Rut\camera0\orirut.txt", prjdir.FullName);
+            string LRutfrname = string.Format(@"{0}\Rut\camera{1}\orirut.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "Rut"), "camera", prjinfo._RutMode == 1));
             if (File.Exists(LRutfrname))
             {
                 LStrs = File.ReadAllLines(LRutfrname);
@@ -4332,7 +4004,8 @@ namespace XRDataProcess
 
             String[] LStrs = null;
             String[] RStrs = null;
-            string LRutfrname = string.Format(@"{0}\Rut\camera0\orirut.txt", prjdir.FullName);
+            string LRutfrname = string.Format(@"{0}\Rut\camera{1}\orirut.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "Rut"), "camera", prjinfo._RutMode == 1));
             if (File.Exists(LRutfrname))
             {
                 LStrs = File.ReadAllLines(LRutfrname);
@@ -4488,7 +4161,8 @@ namespace XRDataProcess
 
             String[] LStrs = null;
             String[] RStrs = null;
-            string LRutfrname = string.Format(@"{0}\Rut\camera0\orirut.txt", prjdir.FullName);
+            string LRutfrname = string.Format(@"{0}\Rut\camera{1}\orirut.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "Rut"), "camera", prjinfo._RutMode == 1));
             if (File.Exists(LRutfrname))
             {
                 LStrs = File.ReadAllLines(LRutfrname);
@@ -4687,7 +4361,8 @@ namespace XRDataProcess
 
             String[] LStrs = null;
             String[] RStrs = null;
-            string LRutfrname = string.Format(@"{0}\Rut\camera0\orirut.txt", prjdir.FullName);
+            string LRutfrname = string.Format(@"{0}\Rut\camera{1}\orirut.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "Rut"), "camera", prjinfo._RutMode == 1));
             if (File.Exists(LRutfrname))
             {
                 LStrs = File.ReadAllLines(LRutfrname);
@@ -4840,7 +4515,8 @@ namespace XRDataProcess
 
             String[] LStrs = null;
             String[] RStrs = null;
-            string LRutfrname = string.Format(@"{0}\Rut\camera0\orirut.txt", prjdir.FullName);
+            string LRutfrname = string.Format(@"{0}\Rut\camera{1}\orirut.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "Rut"), "camera", prjinfo._RutMode == 1));
             if (File.Exists(LRutfrname))
             {
                 LStrs = File.ReadAllLines(LRutfrname);
@@ -4966,7 +4642,8 @@ namespace XRDataProcess
 
             String[] LStrs = null;
             String[] RStrs = null;
-            string LRutfrname = string.Format(@"{0}\Rut\camera0\orirut.txt", prjdir.FullName);
+            string LRutfrname = string.Format(@"{0}\Rut\camera{1}\orirut.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "Rut"), "camera", prjinfo._RutMode == 1));
             if (File.Exists(LRutfrname))
             {
                 LStrs = File.ReadAllLines(LRutfrname);
@@ -5334,7 +5011,8 @@ namespace XRDataProcess
             string[] LMTDsr = null;
             string[] RMTDsr = null;
             string[] CMTDsr = null;
-            string LMTDfrname = string.Format(@"{0}\IRIMTD\Laser0\MTD_{1}m.txt", prjdir.FullName, 10);
+            string LMTDfrname = string.Format(@"{0}\IRIMTD\Laser{1}\MTD_10m.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "IRIMTD"), "Laser", prjinfo._IsDIRIMTD));
             string RMTDfrname = string.Format(@"{0}\IRIMTD\Laser1\MTD_{1}m.txt", prjdir.FullName, 10);
             string CMTDfrname = string.Format(@"{0}\IRIMTD\Laser2\MTD_{1}m.txt", prjdir.FullName, 10);
             if (File.Exists(LMTDfrname))
@@ -5592,7 +5270,8 @@ namespace XRDataProcess
             string[] LMTDsr = null;
             string[] RMTDsr = null;
             string[] CMTDsr = null;
-            string LMTDfrname = string.Format(@"{0}\IRIMTD\Laser0\MPD_{1}m.txt", prjdir.FullName, 10);
+            string LMTDfrname = string.Format(@"{0}\IRIMTD\Laser{1}\MPD_10m.txt", prjdir.FullName,
+                PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "IRIMTD"), "Laser", prjinfo._IsDIRIMTD));
             string RMTDfrname = string.Format(@"{0}\IRIMTD\Laser1\MPD_{1}m.txt", prjdir.FullName, 10);
             string CMTDfrname = string.Format(@"{0}\IRIMTD\Laser2\MPD_{1}m.txt", prjdir.FullName, 10);
             if (File.Exists(LMTDfrname))
@@ -5834,6 +5513,7 @@ namespace XRDataProcess
 
         public static bool GetDeltaHVal(ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> roadpart, int side, ref double[] val)
         {
+            if (side == 0) side = PrimaryIriSide(prjinfo, prjdir.FullName);
             string fname = string.Format(@"{0}\IRIMTD\DAQ{1}\Resample.txt", prjdir.FullName, side);
             string fname2 = string.Format(@"{0}\IRIMTD\DAQ{1}\resample.txt", prjdir.FullName, side);
             if (!File.Exists(fname))
@@ -5988,6 +5668,7 @@ namespace XRDataProcess
         }
         public static bool GetIRIHValF1(ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePartD> roadpart,double disval, int side, ref double[] val)
         {
+            if (side == 0) side = PrimaryIriSide(prjinfo, prjdir.FullName);
             string fname = string.Format(@"{0}\IRIMTD\DAQ{1}\Resample.txt", prjdir.FullName, side);
             if (!File.Exists(fname))
             {
@@ -6052,6 +5733,7 @@ namespace XRDataProcess
 
         public static bool GetIRIHValF(ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePartD> roadpart, double disval, int side, ref double[] val)
         {
+            if (side == 0) side = PrimaryIriSide(prjinfo, prjdir.FullName);
             string fname = string.Format(@"{0}\IRIMTD\DAQ{1}\Resample.txt", prjdir.FullName, side);
             if (!File.Exists(fname))
             {
@@ -7753,61 +7435,6 @@ namespace XRDataProcess
             }
             return depth;
         }
-        /// <summary>
-        /// 判断桩号区间是否在分段区间内
-        /// </summary>
-        public static bool judgeMile_OK(ProjectInfo prjinfo, double nowMile)
-        {
-
-            bool result = false;
-            //需要分段
-            string[] subStr = _Setting.nowSubIndexStr.Split(',');
-            if (subStr.Length > 1)
-            {
-                for (int t = subStr.Length - 1; t > -1; t -= 2)
-                {
-                    //上行
-                    int num1 = int.Parse(subStr[t - 1]);
-                    int num2 = int.Parse(subStr[t]);
-                    int startMile = 0;
-                    int endMile = 0;
-                    if (prjinfo._Direction == 1)
-                    {
-
-                        startMile = num1 <= num2 ? num1 : num2;
-                        endMile = num1 <= num2 ? num2 : num1;
-                        if (nowMile >= startMile && nowMile <= endMile)
-                        {
-                            result = true;
-                        }
-                        else
-                        {
-                            result = false;
-                        }
-                    }
-                    else
-                    {
-                        startMile = num1 <= num2 ? num2 : num1;
-                        endMile = num1 <= num2 ? num1 : num2;
-                        if (nowMile <= startMile && nowMile >= endMile)
-                        {
-                            result = true;
-                        }
-                        else
-                        {
-                            result = false;
-                        }
-                    }
-
-                }
-            }
-            else
-            {
-                result = false;
-            }
-            return result;
-
-        }
         public static void LoadStreetAllRecInfo(ProjectInfo prjinfo, DirectoryInfo prjdir, ref List<StreetDisRecord> AllRecord)
         {
             AllRecord.Clear();
@@ -7828,28 +7455,7 @@ namespace XRDataProcess
                 string[] imgsinfo = File.ReadAllLines(dirpath + "\\Street2Mile.txt");
                 foreach (string str in imgsinfo)
                 {
-
-                    {
-                        //cwb 20220812
-
-                        double nowMile = double.Parse(str.Split('\\')[0].Trim().ToString());
-                        if (_Setting.needSub)
-                        {
-                            if (judgeMile_OK(prjinfo, nowMile))
-                            {
-                                _ImgPath[0].Add(new MyImgMile(str));
-                            }
-                            else
-                            {
-                                continue;
-                            }
-                        }
-                        else
-                        {
-                            _ImgPath[0].Add(new MyImgMile(str));
-                        }
-                    }
-
+                        _ImgPath[0].Add(new MyImgMile(str));
                 }
 
                 if (prjinfo._IsDStreet)
@@ -7860,22 +7466,7 @@ namespace XRDataProcess
                         imgsinfo = File.ReadAllLines(dirpath + "\\Street2Mile.txt");
                         foreach (string str in imgsinfo)
                         {
-                            double nowMile = double.Parse(str.Split('\\')[0].Trim().ToString());
-                            if (_Setting.needSub)
-                            {
-                                if (judgeMile_OK(prjinfo, nowMile))
-                                {
-                                    _ImgPath[1].Add(new MyImgMile(str));
-                                }
-                                else
-                                {
-                                    continue;
-                                }
-                            }
-                            else
-                            {
-                                _ImgPath[1].Add(new MyImgMile(str));
-                            }
+                            _ImgPath[1].Add(new MyImgMile(str));
                         } 
                     }
                     else
@@ -7886,22 +7477,7 @@ namespace XRDataProcess
                             imgsinfo = File.ReadAllLines(dirpath + "\\Street2Mile.txt");
                             foreach (string str in imgsinfo)
                             {
-                                double nowMile = double.Parse(str.Split('\\')[0].Trim().ToString());
-                                if (_Setting.needSub)
-                                {
-                                    if (judgeMile_OK(prjinfo, nowMile))
-                                    {
-                                        _ImgPath[1].Add(new MyImgMile(str));
-                                    }
-                                    else
-                                    {
-                                        continue;
-                                    }
-                                }
-                                else
-                                {
-                                    _ImgPath[1].Add(new MyImgMile(str));
-                                }
+                                _ImgPath[1].Add(new MyImgMile(str));
                             }
                         }
                     }
@@ -7987,23 +7563,7 @@ namespace XRDataProcess
                 string[] imgsinfo = File.ReadAllLines(dirpath + "\\Street2Mile.txt");
                 foreach (string str in imgsinfo)
                 {
-                    double nowMile = double.Parse(str.Split('\\')[0].Trim().ToString());
-                    if (_Setting.needSub)
-                    {
-                        if (judgeMile_OK(prjinfo, nowMile))
-                        {
-                            _ImgPath[0].Add(new MyImgMile(str));
-                        }
-                        else
-                        {
-                            continue;
-                        }
-                    }
-                    else
-                    {
-                        _ImgPath[0].Add(new MyImgMile(str));
-                    }
-                    // _ImgPath[0].Add(new MyImgMile(str));
+                    _ImgPath[0].Add(new MyImgMile(str));
                 }
 
                 if (prjinfo._IsDStreet)
@@ -8014,23 +7574,7 @@ namespace XRDataProcess
                         imgsinfo = File.ReadAllLines(dirpath + "\\Street2Mile.txt");
                         foreach (string str in imgsinfo)
                         {
-                            double nowMile = double.Parse(str.Split('\\')[0].Trim().ToString());
-                            if (_Setting.needSub)
-                            {
-                                if (judgeMile_OK(prjinfo, nowMile))
-                                {
-                                    _ImgPath[1].Add(new MyImgMile(str));
-                                }
-                                else
-                                {
-                                    continue;
-                                }
-                            }
-                            else
-                            {
-                                _ImgPath[1].Add(new MyImgMile(str));
-                            }
-
+                            _ImgPath[1].Add(new MyImgMile(str));
                         }
                     }
                     else
@@ -8041,23 +7585,7 @@ namespace XRDataProcess
                             imgsinfo = File.ReadAllLines(dirpath + "\\Street2Mile.txt");
                             foreach (string str in imgsinfo)
                             {
-                                double nowMile = double.Parse(str.Split('\\')[0].Trim().ToString());
-                                if (_Setting.needSub)
-                                {
-                                    if (judgeMile_OK(prjinfo, nowMile))
-                                    {
-                                        _ImgPath[1].Add(new MyImgMile(str));
-                                    }
-                                    else
-                                    {
-                                        continue;
-                                    }
-                                }
-                                else
-                                {
-                                    _ImgPath[1].Add(new MyImgMile(str));
-                                }
-
+                                _ImgPath[1].Add(new MyImgMile(str));
                             }
                         }
                     }

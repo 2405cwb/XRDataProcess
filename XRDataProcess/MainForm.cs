@@ -108,8 +108,6 @@ namespace XRDataProcess
                                                       // 一行代码，解决灰色区 + 控件拖不动
             this.DpiChanged += (s, e) => ribbonControl1.Width = this.ClientSize.Width;
             InitializeComponent();
-            InitializeOfficeRepairButton();
-            InitializeProjectSplitButton();
             
 
             _Setting.ReadData();
@@ -1253,22 +1251,6 @@ namespace XRDataProcess
                 ZYSetUnitNum.ShowDialog();
                 if (!设置单元编号.fg) return;
             }
-            //需要进行分段出表
-
-            if (exceldis.NeedSub)
-            {
-                _Setting.needSub = true;
-                string subStr = string.Join(",", exceldis.SubData.ToArray());
-                _Setting.subData = subStr;
-                //写到配置文件
-            }
-            else
-            {
-                _Setting.needSub = false;
-                string subStr = "";
-                _Setting.subData = subStr;
-            }
-
 
             int[][] _ExcelDisVal;//存放10，100，1000 等自定义的区间
             if (exceldis._IsExcel)
@@ -1340,79 +1322,32 @@ namespace XRDataProcess
                         AlertBeforeOverwriting = false
                     };
 
-                    string outdirpath = null;
-
-                    if (_Setting.needSub)
+                    foreach (SingleProject proj in reportProjects)
                     {
-                        MessageBox.Show($"当前分段区间{_Setting.subData}");
-                        string[] subNames = _Setting.subData.Split(',');
-                        for (int i = 0; i < subNames.Length; i += 2)
+                        string outdirpath = fd.SelectedPath;
+                        if (_Setting.Is_Multfolder != 0)  //等于0 导出到同一个文件夹
                         {
-                            foreach (SingleProject proj in reportProjects)
+                            string smile = proj._ProjectInfo._StartMile.ToString("K0000+000");
+                            string emile = proj._ProjectInfo._EndMile.ToString("K0000+000");
+
+                            string tt = "\\" + proj._DataDir.Name;
+                            var index = tt.LastIndexOf('_') - 9;
+                            if (index <= 0)
                             {
-                                //需要进行分段输出
-
-                                outdirpath = fd.SelectedPath;
-
-                                if (_Setting.Is_Multfolder != 0)  //等于0 导出到同一个文件夹
-                                {
-
-                                    _Setting.nowSubIndexStr = subNames[i] + "," + subNames[i + 1];
-                                    string smile = int.Parse(subNames[i]).ToString("K0000+000");
-                                    string emile = int.Parse(subNames[i + 1]).ToString("K0000+000");
-
-
-                                    string tt = "\\" + proj._DataDir.Name;
-                                    tt = tt.Remove(tt.LastIndexOf('_') - 9);//  例如减去_20190212  9个字符
-                                    outdirpath = string.Format("{0}{1}({2}~{3})", fd.SelectedPath, tt, smile, emile);
-
-
-                                    if (!Directory.Exists(outdirpath))
-                                    {
-                                        Directory.CreateDirectory(outdirpath);
-                                    }
-                                }
-                                else
-                                {
-                                    _Setting.nowSubIndexStr = subNames[i] + "," + subNames[i + 1];
-
-                                }
-
-                                GenerateRoadReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, reportErrors, exceldis.UsesAssetSegmentation);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        foreach (SingleProject proj in reportProjects)
-                        {
-
-
-                            outdirpath = fd.SelectedPath;
-                            if (_Setting.Is_Multfolder != 0)  //等于0 导出到同一个文件夹
-                            {
-                                string smile = proj._ProjectInfo._StartMile.ToString("K0000+000");
-                                string emile = proj._ProjectInfo._EndMile.ToString("K0000+000");
-
-                                string tt = "\\" + proj._DataDir.Name;
-                                var index = tt.LastIndexOf('_') - 9;
-                                if (index <= 0)
-                                {
-                                    log.Error($"{proj._DataDir.Name}工程数据文件夹名称错误");
-                                }
-
-                                tt = tt.Remove(tt.LastIndexOf('_') - 9);//  例如减去_20190212  9个字符
-                                outdirpath = string.Format("{0}{1}({2}~{3})", fd.SelectedPath, tt, smile, emile);
-
-
-                                if (!Directory.Exists(outdirpath))
-                                {
-                                    Directory.CreateDirectory(outdirpath);
-                                }
+                                log.Error($"{proj._DataDir.Name}工程数据文件夹名称错误");
                             }
 
-                            GenerateRoadReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, reportErrors, exceldis.UsesAssetSegmentation);
+                            tt = tt.Remove(tt.LastIndexOf('_') - 9);//  例如减去_20190212  9个字符
+                            outdirpath = string.Format("{0}{1}({2}~{3})", fd.SelectedPath, tt, smile, emile);
+
+
+                            if (!Directory.Exists(outdirpath))
+                            {
+                                Directory.CreateDirectory(outdirpath);
+                            }
                         }
+
+                        GenerateRoadReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, reportErrors, exceldis.UsesAssetSegmentation);
                     }
                     try
                     {
@@ -1425,8 +1360,6 @@ namespace XRDataProcess
                     }
                     if (reportErrors.Count > 0)
                         MessageBox.Show("部分工程出表失败：\r\n" + string.Join("\r\n", reportErrors), "出表结果");
-                    else if (_Setting.needSub)
-                        MessageBox.Show("导出分段报表完成！\n注意!为保证其他功能正常,使用分段出表后请重新导入工程!");
                     else
                         MessageBox.Show("导出报表完成！");
                 }
@@ -1438,8 +1371,6 @@ namespace XRDataProcess
         private void GenerateRoadReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets)
         {
             bool oldAssetTemplate = _Setting.hefeiOutExcel2;
-            bool restoreRange = _Setting.needSub;
-            int start = project._ProjectInfo._StartMile, end = project._ProjectInfo._EndMile;
             try
             {
                 using (AssetLedgerService.SegmentationScope(useAssets))
@@ -1455,8 +1386,6 @@ namespace XRDataProcess
             }
             finally
             {
-                // 分段出表会临时改写工程范围，完成或失败后都应恢复，避免后续资产匹配只检查最后一段。
-                if (restoreRange) { project._ProjectInfo._StartMile = start; project._ProjectInfo._EndMile = end; }
                 _Setting.hefeiOutExcel2 = oldAssetTemplate;
             }
         }
@@ -1466,7 +1395,6 @@ namespace XRDataProcess
             int recordDrawDis = _Setting.SelectDrawDis;
             var recordParm = _Setting.ParmStyle;
             var recordWidth = _RoadConfig.DetectWidth;
-            _Setting.needSub = false;
             string ncDataUp = "D:\\统一测试数据\\二维软件\\C078422823_庙麸线_上行_官渡口镇_湖北省_恩施土家族苗族自治州_巴东县_20230424_161550";
             string ncDataDown = "D:\\统一测试数据\\二维软件\\C135430623_水赤线_下行_1_湖南省_岳阳市_华容县_20211014_105108";
             string djData = "D:\\统一测试数据\\二维软件\\XC27211221_红德线_上行_2_辽宁省_铁岭市_铁岭经济技术开发区_20251027_153626";
@@ -3161,7 +3089,7 @@ namespace XRDataProcess
                 DialogResult result = MessageBox.Show(this, "本批次包含高精度定位数据。二三维设备采集选择【是】，模块化设备采集选择【否】。\r\n本次选择用于整个批次。", "高精度定位设备类型", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 _Setting.equipType = result == DialogResult.Yes ? 1 : 0;
             }
-            using (var dialog = new GpsMatchingBatchDialog(projects))
+            using (var dialog = new GpsMatchingBatchDialog(projects, _CurProject))
             {
                 dialog.ShowDialog(this);
             }
@@ -3673,35 +3601,12 @@ namespace XRDataProcess
 
         private void barButtonItem_street_xls_ItemClick(object sender, ItemClickEventArgs e)
         {
-            bool oldSub = _Setting.needSub;
-            string oldData = _Setting.subData, oldIndex = _Setting.nowSubIndexStr;
-            try { ExportStreetReports(); }
-            finally { _Setting.needSub = oldSub; _Setting.subData = oldData; _Setting.nowSubIndexStr = oldIndex; }
-        }
-
-        private void ExportStreetReports()
-        {
             if (_Projects.Count == 0) { MessageBox.Show("请先导入工程。"); return; }
             导出景观报表区间 exceldis = new 导出景观报表区间(_Projects.Select(p => p._ProjectInfo));
             exceldis.ShowDialog();
             if (!exceldis._IsExcel) return;
             var streetProjects = _Projects.Where(p => exceldis.CanExport(p._ProjectInfo)).ToList();
             var streetErrors = new List<string>();
-            if (exceldis.NeedSub)
-            {
-                _Setting.needSub = true;
-                string subStr = string.Join(",", exceldis.SubData.ToArray());
-                _Setting.subData = subStr;
-                //写到配置文件
-            }
-            else
-            {
-                _Setting.needSub = false;
-                string subStr = "";
-                _Setting.subData = subStr;
-            }
-
-
             int[][] _ExcelDisVal;//存放10，100，1000 等自定义的区间
             if (exceldis._IsExcel)
             {
@@ -3777,78 +3682,33 @@ namespace XRDataProcess
 
                     string outdirpath = null;
 
-                    if (_Setting.needSub)
+                    foreach (SingleProject proj in streetProjects)
                     {
-                        MessageBox.Show($"当前分段区间{_Setting.subData}");
-                        string[] subNames = _Setting.subData.Split(',');
-                        for (int i = 0; i < subNames.Length; i += 2)
+                        outdirpath = fd.SelectedPath;
+
+                        if (_Setting.Is_Multfolder != 0)  //等于0 导出到同一个文件夹
                         {
-                            foreach (SingleProject proj in streetProjects)
+                            string smile = proj._ProjectInfo._StartMile.ToString("K0000+000");
+                            string emile = proj._ProjectInfo._EndMile.ToString("K0000+000");
+
+                            string tt = "\\" + proj._DataDir.Name;
+                            tt = tt.Remove(tt.LastIndexOf('_') - 9);//  例如减去_20190212  9个字符
+                            outdirpath = string.Format("{0}{1}({2}~{3})", fd.SelectedPath, tt, smile, emile);
+
+                            if (!Directory.Exists(outdirpath))
                             {
-                                _Setting.nowSubIndexStr = subNames[i] + "," + subNames[i + 1];
-                                //需要进行分段输出
-
-                                outdirpath = fd.SelectedPath;
-
-                                if (_Setting.Is_Multfolder != 0)  //等于0 导出到同一个文件夹
-                                {
-
-                                    _Setting.nowSubIndexStr = subNames[i] + "," + subNames[i + 1];
-                                    string smile = int.Parse(subNames[i]).ToString("K0000+000");
-                                    string emile = int.Parse(subNames[i + 1]).ToString("K0000+000");
-
-
-                                    string tt = "\\" + proj._DataDir.Name;
-                                    tt = tt.Remove(tt.LastIndexOf('_') - 9);//  例如减去_20190212  9个字符
-                                    outdirpath = string.Format("{0}{1}({2}~{3})", fd.SelectedPath, tt, smile, emile);
-
-
-                                    if (!Directory.Exists(outdirpath))
-                                    {
-                                        Directory.CreateDirectory(outdirpath);
-                                    }
-                                }
-
-                                if (_Setting.ParmStyle == StandardParmType.DegreeRoad2018
-                               || _Setting.ParmStyle == StandardParmType.RuralRoadGuangxi
-                               || _Setting.ParmStyle == StandardParmType.RuralRoadChongqing
-                               || _Setting.ParmStyle == StandardParmType.RuralRoadHunan || _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel)
-                                {
-                                    GenerateStreetReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, streetErrors, exceldis.UsesAssetSegmentation);
-                                }
+                                Directory.CreateDirectory(outdirpath);
                             }
+                        }
+
+                        if (_Setting.ParmStyle == StandardParmType.DegreeRoad2018
+                            || _Setting.ParmStyle == StandardParmType.RuralRoadGuangxi
+                            || _Setting.ParmStyle == StandardParmType.RuralRoadChongqing
+                            || _Setting.ParmStyle == StandardParmType.RuralRoadHunan || _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel)
+                        {
+                            GenerateStreetReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, streetErrors, exceldis.UsesAssetSegmentation);
                         }
                     }
-                    else
-                    {
-                        foreach (SingleProject proj in streetProjects)
-                        {
-                            outdirpath = fd.SelectedPath;
-
-                            if (_Setting.Is_Multfolder != 0)  //等于0 导出到同一个文件夹
-                            {
-                                string smile = proj._ProjectInfo._StartMile.ToString("K0000+000");
-                                string emile = proj._ProjectInfo._EndMile.ToString("K0000+000");
-
-                                string tt = "\\" + proj._DataDir.Name;
-                                tt = tt.Remove(tt.LastIndexOf('_') - 9);//  例如减去_20190212  9个字符
-                                outdirpath = string.Format("{0}{1}({2}~{3})", fd.SelectedPath, tt, smile, emile);
-
-                                if (!Directory.Exists(outdirpath))
-                                {
-                                    Directory.CreateDirectory(outdirpath);
-                                }
-                            }
-
-                            if (_Setting.ParmStyle == StandardParmType.DegreeRoad2018
-                                || _Setting.ParmStyle == StandardParmType.RuralRoadGuangxi
-                                || _Setting.ParmStyle == StandardParmType.RuralRoadChongqing
-                                || _Setting.ParmStyle == StandardParmType.RuralRoadHunan || _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel)
-                            {
-                                GenerateStreetReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, streetErrors, exceldis.UsesAssetSegmentation);
-                            }
-                        }
-                    } 
                     excelApp.Quit();
                     MessageBox.Show(streetErrors.Count == 0 ? "导出报表完成！" : "部分工程景观出表失败：\r\n" + string.Join("\r\n", streetErrors));
                 }
@@ -3857,8 +3717,6 @@ namespace XRDataProcess
 
         private void GenerateStreetReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets)
         {
-            bool restoreRange = _Setting.needSub;
-            int start = project._ProjectInfo._StartMile, end = project._ProjectInfo._EndMile;
             try
             {
                 using (AssetLedgerService.SegmentationScope(useAssets))
@@ -3871,10 +3729,6 @@ namespace XRDataProcess
             {
                 errors.Add(project._DataDir.Name + "：" + ex.Message);
                 log.Error(project._DataDir.Name + " 景观出表失败：" + ex);
-            }
-            finally
-            {
-                if (restoreRange) { project._ProjectInfo._StartMile = start; project._ProjectInfo._EndMile = end; }
             }
         }
 
@@ -7436,74 +7290,47 @@ namespace XRDataProcess
         /// <param name="e"></param>
         private void barButtonItem30_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (_Setting.outDaqAccelerate)
+            using (var dialog = new InertialIriDialog())
             {
-                FolderBrowserDialog fd = new FolderBrowserDialog();
-                fd.Description = "请选择惯导数据文件夹：";
-                var result = fd.ShowDialog();
-
-                if (result == DialogResult.OK && fd.SelectedPath != string.Empty)
-                {
-                    DirectoryInfo dir = new DirectoryInfo(fd.SelectedPath);
-                    var files = dir.GetFiles("*.daq", SearchOption.AllDirectories);
-                    List<string> daqFiles = new List<string>();
-                    foreach (var file in files)
-                    {
-                        daqFiles.Add(file.FullName);
-                    }
-                    foreach (string fname in daqFiles)
-                    {
-                        TreeNode node = new TreeNode() { Text = fname };
-                        treeView_main.Nodes.Add(node);
-                    }
-
-                    dockPanel_main_data.Visibility = DevExpress.XtraBars.Docking.DockVisibility.Hidden;
-                    dockPanel_main_data.Width = this.Width;
-
-
-                    
-                    SingleProject.computeDaqToAcce(daqFiles);
-
-                }
-
-            }
-            else
-            {
-
-
-                if (_Projects.Count < 1)
-                {
-                    MessageBox.Show("没有待处理的工程！");
-                }
-                else
-                {
-                    MessageBox.Show("激光平整度与加速度计算平整度一体化设备，请先计算激光平整度最后计算惯导平整度！");
-
-                    this.Cursor = Cursors.WaitCursor;
-                    if (JudgeFreeSpace())
-                    {
-                        WinGDProcessBar iriFrom = new WinGDProcessBar(_Projects);
-                        lowStartIrmThread(iriFrom);
-                        iriFrom.ShowDialog();
-                    }
-                    this.Cursor = Cursors.Default;
-                }
-
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
             }
 
+            if (_Projects.Count < 1)
+            {
+                MessageBox.Show("没有待处理的工程！");
+                return;
+            }
 
+            MessageBox.Show("激光平整度与加速度计算平整度一体化设备，请先计算激光平整度最后计算惯导平整度！");
+            this.Cursor = Cursors.WaitCursor;
+            try
+            {
+                if (JudgeFreeSpace())
+                {
+                    using (var iriFrom = new WinGDProcessBar(_Projects))
+                    {
+                        bool calculating = true;
+                        iriFrom.FormClosing += (form, args) => args.Cancel = calculating;
+                        iriFrom.Shown += (form, args) => lowStartIrmThread(iriFrom, () => calculating = false);
+                        iriFrom.ShowDialog(this);
+                    }
+                }
+            }
+            finally
+            {
+                this.Cursor = Cursors.Default;
+            }
         }
-        private void lowStartIrmThread(WinGDProcessBar form)
-        {
-            ThreadIRM = new Thread(lowIrmThreadMethod) { IsBackground = true };
-            ThreadIRM.Start(form);
 
-        }
-        private void lowIrmThreadMethod(object obj)
+        private void lowStartIrmThread(WinGDProcessBar form, System.Action completed)
         {
-            WinGDProcessBar form1 = (WinGDProcessBar)obj;
-            lowComputeIRM(form1);
-
+            ThreadIRM = new Thread(() =>
+            {
+                try { lowComputeIRM(form); }
+                catch (Exception ex) { form.TextInfoAdd(ex.Message); }
+                finally { form.Invoke(completed); }
+            }) { IsBackground = true };
+            ThreadIRM.Start();
         }
         private void lowComputeIRM(WinGDProcessBar obj)
         {
@@ -7546,8 +7373,6 @@ namespace XRDataProcess
         {
             FolderBrowserDialog fd = new FolderBrowserDialog() { Description = "请选择报表放置位置：" };
             fd.ShowDialog();
-            //此处取消分段出表
-            _Setting.needSub = false;
             if (fd.SelectedPath != string.Empty)
             {
                 if (fd.SelectedPath.Substring(fd.SelectedPath.Length - 1) == "\\")
@@ -7948,14 +7773,14 @@ namespace XRDataProcess
 
         private void barButtonItem40_ItemClick(object sender, ItemClickEventArgs e)
         {
-            gjModelSelectForm form = new gjModelSelectForm(_Projects.Select(p => p._ProjectInfo));
+            gjModelSelectForm form = new gjModelSelectForm();
             if (form.ShowDialog() != DialogResult.OK)
             {
                 return;
             }
             if (form.UsesOutputSelection)
             {
-                ExportSelectedNationalInspection(form.SelectedOutputs, form.UsesAssetSegmentation);
+                ExportSelectedNationalInspection(form.SelectedOutputs);
                 return;
             }
             if (_Setting.gjStandardNew == hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程)
@@ -7995,28 +7820,44 @@ namespace XRDataProcess
                 {
                     string proName = "";
 
-                    bool ok = CreateConventSource_Universality(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2025\通用性模板导出.txt",
-              System.Windows.Forms.Application.StartupPath);
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource_Universality(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018: 
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
-                                break;
-                            case StandardParmType.RuralRoadlowLevel: 
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2025\通用性模板导出.txt",
+                  System.Windows.Forms.Application.StartupPath);
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
+                                    break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
                     { break; }
                 }
                 if (isStart)
@@ -8035,39 +7876,55 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\交通部2024规范表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\交通部2024规范表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
 
-                            case StandardParmType.DegreeRoad2018:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelDegreeSmall2018.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelDegree2018.LoadXlsParm();
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
 
-                                }
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
-                                break;
-                            case StandardParmType.RuralRoadlowLevel:
-                                MyExcelVillageDegree.LoadXlsParm();
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                                case StandardParmType.DegreeRoad2018:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelDegreeSmall2018.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelDegree2018.LoadXlsParm();
+
+                                    }
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
+                                    break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    MyExcelVillageDegree.LoadXlsParm();
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
                     { break; }
                 }
                 if (isStart)
@@ -8090,45 +7947,61 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\河南省单位一定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelDegreeSmall2018.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelDegree2018.LoadXlsParm();
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\河南省单位一定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
 
-                                }
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
-                                break;
-                            case StandardParmType.RuralRoadlowLevel:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelVillageDegreeSmall.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelVillageDegree.LoadXlsParm();
-                                }
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".csv");
-                                break;
-                            default:
-                                break;
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelDegreeSmall2018.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelDegree2018.LoadXlsParm();
+
+                                    }
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
+                                    break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelVillageDegreeSmall.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelVillageDegree.LoadXlsParm();
+                                    }
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".csv");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
                     { break; }
                 }
                 if (isStart)
@@ -8150,43 +8023,60 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\湖南省单位一定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelDegreeSmall2018.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelDegree2018.LoadXlsParm();
-                                }
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".csv");
-                                break;
-                            //case StandardParmType.RuralRoadlowLevel:
-                            //    if (_Setting.SelectDrawDis == 1)
-                            //    {
-                            //        MyExcelVillageDegreeSmall.LoadXlsParm();
-                            //    }
-                            //    else
-                            //    {
-                            //        MyExcelVillageDegree.LoadXlsParm();
-                            //    }
-                            //    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".csv");
-                            //    break;
-                            default:
-                                break;
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\湖南省单位一定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelDegreeSmall2018.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelDegree2018.LoadXlsParm();
+                                    }
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".csv");
+                                    break;
+                                //case StandardParmType.RuralRoadlowLevel:
+                                //    if (_Setting.SelectDrawDis == 1)
+                                //    {
+                                //        MyExcelVillageDegreeSmall.LoadXlsParm();
+                                //    }
+                                //    else
+                                //    {
+                                //        MyExcelVillageDegree.LoadXlsParm();
+                                //    }
+                                //    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".csv");
+                                //    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
+
                     {
                         break;
                     }
@@ -8207,40 +8097,57 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\重庆市单位一定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\重庆市单位一定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
 
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelDegreeSmall2018.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelDegree2018.LoadXlsParm();
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelDegreeSmall2018.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelDegree2018.LoadXlsParm();
 
-                                }
+                                    }
 
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
 
-                            case StandardParmType.RuralRoadlowLevel:
-                                MyExcelVillageDegree.LoadXlsParm();
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    MyExcelVillageDegree.LoadXlsParm();
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
+
                     {
                         break;
                     }
@@ -8259,45 +8166,61 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\甘肃省单位一定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelDegreeSmall2018.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelDegree2018.LoadXlsParm();
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\甘肃省单位一定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
 
-                                }
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
-                                break;
-                            case StandardParmType.RuralRoadlowLevel:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelVillageDegreeSmall.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelVillageDegree.LoadXlsParm();
-                                }
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelDegreeSmall2018.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelDegree2018.LoadXlsParm();
+
+                                    }
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
+                                    break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelVillageDegreeSmall.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelVillageDegree.LoadXlsParm();
+                                    }
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
                     { break; }
                 }
                 if (isStart)
@@ -8313,33 +8236,50 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\河北省单位一定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\河北省单位一定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
 
 
-                                MyExcelDegree2018.LoadXlsParm();
+                                    MyExcelDegree2018.LoadXlsParm();
 
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
 
-                            case StandardParmType.RuralRoadlowLevel:
-                                MyExcelVillageDegree.LoadXlsParm();
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    MyExcelVillageDegree.LoadXlsParm();
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
+
                     {
                         break;
                     }
@@ -8357,37 +8297,53 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\安徽省单位一定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelDegreeSmall2018.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelDegree2018.LoadXlsParm();
-                                }
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
-                                break;
-                            case StandardParmType.RuralRoadlowLevel:
-                                MyExcelVillageDegree.LoadXlsParm();
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\安徽省单位一定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
+
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelDegreeSmall2018.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelDegree2018.LoadXlsParm();
+                                    }
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
+                                    break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    MyExcelVillageDegree.LoadXlsParm();
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
                     { break; }
                 }
                 if (isStart)
@@ -8404,32 +8360,49 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\河北省单位二定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\河北省单位二定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
 
 
-                                MyExcelDegree2018.LoadXlsParm();
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
+                                    MyExcelDegree2018.LoadXlsParm();
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
 
-                            case StandardParmType.RuralRoadlowLevel:
-                                MyExcelVillageDegree.LoadXlsParm();
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    MyExcelVillageDegree.LoadXlsParm();
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
+
                     {
                         break;
                     }
@@ -8447,37 +8420,53 @@ namespace XRDataProcess
                 foreach (var project in _Projects)
                 {
                     string proName = "";
-                    bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew);
-                    isStart = ok;
-                    if (ok)
+                    string stage = NewGjStage(project);
+                    try
                     {
-                        string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\广东省单位一定制表头文本.txt",
-              System.Windows.Forms.Application.StartupPath);
-
-                        List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
-                        GJTitles.SetPara(txtFiles);
-                        switch (_Setting.ParmStyle)
+                        bool ok = CreateConventSource(project, out proName, ref cityCode, _Setting.gjStandardNew, stage);
+                        isStart = ok;
+                        if (ok)
                         {
-                            case StandardParmType.DegreeRoad2018:
-                                if (_Setting.SelectDrawDis == 1)
-                                {
-                                    MyExcelDegreeSmall2018.LoadXlsParm();
-                                }
-                                else
-                                {
-                                    MyExcelDegree2018.LoadXlsParm();
-                                }
-                                Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
-                                break;
-                            case StandardParmType.RuralRoadlowLevel:
-                                MyExcelVillageDegree.LoadXlsParm();
-                                CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
-                                break;
-                            default:
-                                break;
+                            string modelTxtPath = string.Format(@"{0}\报表模板\国检转换2024\广东省单位一定制表头文本.txt",
+                  System.Windows.Forms.Application.StartupPath);
+
+                            List<string> txtFiles = File.ReadAllLines(modelTxtPath).ToList();
+                            GJTitles.SetPara(txtFiles);
+                            switch (_Setting.ParmStyle)
+                            {
+                                case StandardParmType.DegreeRoad2018:
+                                    if (_Setting.SelectDrawDis == 1)
+                                    {
+                                        MyExcelDegreeSmall2018.LoadXlsParm();
+                                    }
+                                    else
+                                    {
+                                        MyExcelDegree2018.LoadXlsParm();
+                                    }
+                                    Create2018ExcelSource2024(project, proName, _Setting.gjStandardNew);
+                                    break;
+                                case StandardParmType.RuralRoadlowLevel:
+                                    MyExcelVillageDegree.LoadXlsParm();
+                                    CreateVillageExcelSource2024(project, proName, _Setting.gjStandardNew, ".txt");
+                                    break;
+                                default:
+                                    break;
+                            }
+                            string retainedBackup = PublishGjStage(project, stage);
+                            if (retainedBackup != null)
+                                MessageBox.Show("旧成果备份未清理：" + retainedBackup, "国检转换");
                         }
                     }
-                    else
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(project._DataDir.Name + "：" + ex.Message, "国检转换");
+                        return;
+                    }
+                    finally
+                    {
+                        CleanGjStage(stage);
+                    }
+                    if (!isStart)
                     { break; }
                 }
                 if (isStart)
@@ -8766,7 +8755,48 @@ namespace XRDataProcess
 
 
 
-        private void ExportSelectedNationalInspection(HashSet<string> selection, bool useAssets = false)
+        private static string NewGjStage(SingleProject project)
+        {
+            return Path.Combine(project._DataDir.FullName, ".gj-export-" + Guid.NewGuid().ToString("N"));
+        }
+
+        private static string PublishGjStage(SingleProject project, string stage)
+        {
+            string destination = Path.Combine(project._DataDir.FullName, "ConverSource");
+            if (!Directory.Exists(stage) || !Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories).Any())
+                throw new InvalidOperationException("未生成国检成果。");
+
+            project.ValidateStagedGjMeasurementFiles(stage);
+            string backup = null;
+            if (Directory.Exists(destination))
+            {
+                backup = destination + ".backup-" + Guid.NewGuid().ToString("N");
+                Directory.Move(destination, backup);
+            }
+
+            try { Directory.Move(stage, destination); }
+            catch
+            {
+                if (backup != null && !Directory.Exists(destination)) Directory.Move(backup, destination);
+                throw;
+            }
+
+            if (backup == null) return null;
+            try { Directory.Delete(backup, true); }
+            catch (IOException) { return backup; }
+            catch (UnauthorizedAccessException) { return backup; }
+            return null;
+        }
+
+        private static void CleanGjStage(string stage)
+        {
+            if (!Directory.Exists(stage)) return;
+            try { Directory.Delete(stage, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        private void ExportSelectedNationalInspection(HashSet<string> selection)
         {
             if (_Projects.Count == 0)
             {
@@ -8807,8 +8837,6 @@ namespace XRDataProcess
             foreach (var project in _Projects)
             {
                 string stage = null;
-                string backup = null;
-                string destination = Path.Combine(project._DataDir.FullName, "ConverSource");
                 try
                 {
                     string code = project._ProjectInfo._RoadCode;
@@ -8830,31 +8858,17 @@ namespace XRDataProcess
                     stage = Path.Combine(project._DataDir.FullName, ".gj-export-" + Guid.NewGuid().ToString("N"));
                     string root = Path.Combine(stage, name);
                     Directory.CreateDirectory(root);
-                    project.ExportSelectedGjWithSegmentation(root, name, selection, useAssets);
+                    project.ExportSelectedGj(root, name, selection);
                     if (_Setting.gjStandardNew == hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程)
                     {
                         string time = project._ProjectInfo._DataDate + project._ProjectInfo._DataTime;
                         if (selection.Contains("DR")) Directory.CreateDirectory(Path.Combine(root, "Images", time));
                         if (selection.Contains("LBIFile")) Directory.CreateDirectory(Path.Combine(root, "ViewImages", time));
                     }
-                    // 完成全部选中成果后再替换；生成失败不删除现有 ConverSource。
-                    if (Directory.Exists(destination))
-                    {
-                        backup = destination + ".backup-" + Guid.NewGuid().ToString("N");
-                        Directory.Move(destination, backup);
-                    }
-                    try { Directory.Move(stage, destination); stage = null; }
-                    catch
-                    {
-                        if (backup != null && !Directory.Exists(destination)) Directory.Move(backup, destination);
-                        throw;
-                    }
+                    string retainedBackup = PublishGjStage(project, stage);
                     succeeded++;
-                    if (backup != null)
-                    {
-                        try { Directory.Delete(backup, true); }
-                        catch (Exception ex) { errors.Add(project._DataDir.Name + "：已导出，旧成果备份未清理：" + backup + "；" + ex.Message); }
-                    }
+                    if (retainedBackup != null)
+                        errors.Add(project._DataDir.Name + "：已导出，旧成果备份未清理：" + retainedBackup);
                 }
                 catch (Exception ex) { errors.Add(project._DataDir.Name + "：" + ex.Message); }
                 finally
@@ -8967,7 +8981,7 @@ namespace XRDataProcess
         Dictionary<string, DirectoryInfo> ConverDic = new Dictionary<string, DirectoryInfo>();
 
         private Dictionary<string, string> huNanCodeTranslateDic;
-        private bool CreateConventSource(SingleProject pro, out string RoadName, ref string cityCode, hnEnumTools.CityModelItem standard)
+        private bool CreateConventSource(SingleProject pro, out string RoadName, ref string cityCode, hnEnumTools.CityModelItem standard, string stage)
         {
 
             ConverDic.Clear();
@@ -9069,11 +9083,9 @@ namespace XRDataProcess
             string timeYeals = pro._ProjectInfo._DataDate;
             string timeHours = pro._ProjectInfo._DataTime;
             string son2PathName = RoadName + "_" + timeHours;
-            string outPath = pro._DataDir.FullName + "\\" + "ConverSource\\" + RoadName;
-            if (Directory.Exists(pro._DataDir.FullName + "\\" + "ConverSource\\"))
-            {
-                Directory.Delete(pro._DataDir.FullName + "\\" + "ConverSource\\", true);
-            }
+            if (string.IsNullOrEmpty(RoadName) || RoadName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new InvalidOperationException("路线或县区编码含非法文件名字符。");
+            string outPath = Path.Combine(stage, RoadName);
             if (!Directory.Exists(outPath))
             {
                 Directory.CreateDirectory(outPath);
@@ -9196,7 +9208,7 @@ namespace XRDataProcess
         /// <param name="cityCode"></param>
         /// <param name="standard"></param>
         /// <returns></returns>
-        private bool CreateConventSource_Universality(SingleProject pro, out string RoadName, ref string cityCode,  hnEnumTools.CityModelItem standard)
+        private bool CreateConventSource_Universality(SingleProject pro, out string RoadName, ref string cityCode,  hnEnumTools.CityModelItem standard, string stage)
         {
 
             ConverDic.Clear();
@@ -9236,13 +9248,9 @@ namespace XRDataProcess
             string timeYeals = pro._ProjectInfo._DataDate;
             string timeHours = pro._ProjectInfo._DataTime;
             string son2PathName = RoadName + "_" + timeHours;
-            string outPath = pro._DataDir.FullName + "\\" + "ConverSource\\";
-            if (Directory.Exists(outPath))
-            {
-                Directory.Delete(outPath, true);
-            }
-            string configFile = outPath + "ConventConfig.txt";
-            outPath += RoadName;
+            if (string.IsNullOrEmpty(RoadName) || RoadName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new InvalidOperationException("路线或县区编码含非法文件名字符。");
+            string outPath = Path.Combine(stage, RoadName);
             Directory.CreateDirectory(outPath);
             List<string> sonPaths = new List<string>();
 

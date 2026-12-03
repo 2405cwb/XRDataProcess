@@ -12,13 +12,16 @@ function Get-SourceSection([string]$start, [string]$end) {
 # 使用实际业务函数，仅隔离窗体、配置加载和高精度定位的外部依赖。
 $body = Get-SourceSection '        private bool GetRoadGPSTime2Dmi(' '        private static void RenameFolder('
 $body = $body.Replace('this.Cursor = Cursors.Default;', '')
+$body = $body -replace '(?m)^\s*if \(result\.Success && _winmap != null && !_winmap\.IsDisposed\)\r?\n\s*await _winmap\.RefreshMatchedTrackAsync\(\);', ''
 $body = $body.Replace('Console.WriteLine("Parsed DateTime: " + dtTemp.ToString());', '')
-$distance = Get-SourceSection '        private static double CalculateHaversineDistance(' '        public '
+$distance = Get-SourceSection '        internal static double CalculateHaversineDistance(' '        public '
 $classes = Get-SourceSection '    public class SynTrigInfo' '    public class DataIdx'
 $parser = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/LineScanGpsTriggerParser.cs'))
+$recovery = [IO.File]::ReadAllText((Join-Path $workspace "XRDataProcess/GpsEmergencyRecovery.cs"))
+$recovery = $recovery.Substring($recovery.IndexOf("namespace XRDataProcess"))
 $parser = $parser.Substring($parser.IndexOf('namespace XRDataProcess'))
 $model = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/GpsMatchingBatchDialog.cs'))
-$a = $model.IndexOf('    public sealed class GpsMatchingResult')
+$a = $model.IndexOf('    internal sealed class GpsMatchingRound')
 $b = $model.IndexOf('    // 同一窗口', $a)
 $model = $model.Substring($a, $b - $a)
 $head = @'
@@ -29,6 +32,8 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using XRDataProcess;
 public class DataIdx { }
 public enum StandardParmType { CityRoad, CityRoadShanghai, Road }
@@ -38,13 +43,21 @@ public class ProjectStub {
     public string _DataDate = "20261027";
     public int Dmi2Mile(float dmi) { return (int)Math.Round(dmi); }
 }
-public class SettingStub { public int equipType = 0; public bool needSub = false; public StandardParmType ParmStyle = StandardParmType.Road; }
+public class SettingStub { public int equipType = 0; public StandardParmType ParmStyle = StandardParmType.Road; }
 public class RoadStub { public int ImageWidth = 4096, ImageHeight = 2000; }
 public class LoggerStub { public void Error(string message, Exception e) { } }
 public class NeedSubOneSecTimeGpsHelp { public DateTime sTime, eTime; public NeedSubOneSecTimeGpsHelp(bool a, string[] b, DateTime c, string d) { } }
 public static class MessageBox { public static int Count; public static void Show(string message) { Count++; } }
 public static class HighAccuracyPositioning { public static bool writeHighAccPicture(string p, int w, int h, int t) { return true; } }
+public class GpsDiagnosticSource { public string SyncKind, TriggerPath; }
+public static class GpsDiagnosticRun {
+    public static readonly string[] OutputNames = { "GPSTime2Dmi.txt", "GPSInfo.txt", "GPS2Mile.txt", "GenerateGPSMessage.txt" };
+}
 public class GpsPipelineProbe {
+    private string _gpsDiagnosticOutput = null;
+    private List<string> _gpsSyncInputs = new List<string>();
+    private string GetGpsSyncFolder(string kind) { return Path.Combine(_DataDir.FullName, kind + "Img", "SYN"); }
+    private string GpsMatchOutput(string name) { return Path.Combine(_gpsDiagnosticOutput ?? _DataDir.FullName, name); }
     public DirectoryInfo _DataDir;
     public ProjectStub _ProjectInfo = new ProjectStub();
     public SettingStub _Setting = new SettingStub();
@@ -80,6 +93,8 @@ public static class LineScanParserTests {
         Check(map[1] == "063628819829 2", "duplicate image did not retain latest record");
         Check(Parse(new[] { "%1,20261027,063628,000,000,2000,?", "%31,20261027,063638,000,000,62000,?" }, 62, out map), "frame-gap interpolation failed");
         Check(map.Last() == "063638000000 62", "encoder gap was compressed as a pause");
+        Check(Parse(new[] { "1,20261027,235959,999,999,2000", "2,20261028,000000,0,1,4000" }, 4, out map)
+            && map[1] == "235959999999 2" && map[2] == "000000000001 4", "optional prefix, tail or component padding changed");
         Check(!Parse(new string[0], 4, out map), "empty input accepted");
         Check(!Parse(new[] { "%XRC,00000001,063628000,000007D0,063628001,000007D0,00" }, 4, out map), "old format claimed by new parser");
         Check(!Parse(new[] { lines[0] }, 4, out map), "single trigger accepted");
@@ -97,7 +112,7 @@ public static class LineScanParserTests {
     }
 }
 '@
-Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $testCode)
+Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $recovery + $testCode)
 [LineScanParserTests]::Run()
 Write-Output ('Parser checks passed: ' + [LineScanParserTests]::Checks)
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('XR-LineScanGps-' + [guid]::NewGuid().ToString('N'))
@@ -127,6 +142,37 @@ try {
         if ($actual -ne $expected) { throw "旧格式或空输入回归失败：$kind" }
     }
     Write-Output 'Legacy CDA/BDA/XRC and empty/unknown input: PASS'
+    $fallbackProject = Join-Path $tempRoot 'fallback'
+    $roadSync = Join-Path $fallbackProject 'RoadImg/SYN'
+    $streetSync = Join-Path $fallbackProject 'StreetImg/SYN'
+    [IO.Directory]::CreateDirectory($roadSync) | Out-Null
+    [IO.Directory]::CreateDirectory($streetSync) | Out-Null
+    $roadTrigger = Join-Path $roadSync 'trigger.txt'
+    $streetTrigger = Join-Path $streetSync 'trigger.txt'
+    [IO.File]::WriteAllLines($roadTrigger, @('%CDA,01,20261027,010000000,1,0,00', '%CDA,02,20261027,010003000,1,6,00', '%CDA,03,20261027,010006000,1,12,00'))
+    [IO.File]::WriteAllLines($streetTrigger, @(
+        '%CDA,0A,20261027,063610000,1,0,00',
+        '%CDA,0B,20261027,063611000,1,2,00',
+        '%CDA,01,20261027,063610900,1,4,00',
+        '%CDA,02,20261027,063613000,1,6,00',
+        '%CDA,03,20261027,063616000,1,12,00'
+    ))
+    $gpsLines = foreach ($i in 0..6) {
+        '$GPGGA,0636{0:00}.00,3020.51863,N,10321.{1:00000},E,1,09,0.96,545.4,M,-29.9,M,,*74' -f (10+$i),(41888+120*$i)
+    }
+    [IO.File]::WriteAllLines((Join-Path $streetSync 'gps.txt'), [string[]]$gpsLines)
+    $originalRoadHash = (Get-FileHash -LiteralPath $roadTrigger).Hash
+    $probe = [GpsPipelineProbe]::new($fallbackProject)
+    $probe._ProjectInfo._EndDmi = 12
+    $result = $probe.MappingGPS2MileAsync().GetAwaiter().GetResult()
+    $sync = [IO.File]::ReadAllLines((Join-Path $fallbackProject 'GPSTime2Dmi.txt'))
+    if (!$result.Success -or $result.SyncSource -ne '景观相机' -or
+        (Test-Path -LiteralPath (Join-Path $fallbackProject 'RoadImg/SYN_ERROR')) -or
+        (Get-FileHash -LiteralPath $roadTrigger).Hash -ne $originalRoadHash -or
+        $sync[2] -ne '063612000 4') {
+        throw ('GPS fallback or cumulative CDA regression: ' + ($result.Details -join ' | '))
+    }
+    Write-Output 'Fallback preserves SYN and recovers isolated CDA timestamp: PASS'
     if ($CustomerProject) {
         $copy = Join-Path $tempRoot 'customer-copy'
         foreach ($kind in @('Road', 'Street')) {

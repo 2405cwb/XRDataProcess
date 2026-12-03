@@ -111,6 +111,11 @@ namespace XRDataProcess
             return Path.Combine(appFolder, IniFileName);
         }
 
+        internal static IniFiles OpenGjExportPreferences()
+        {
+            return new IniFiles(Path.Combine(Path.GetDirectoryName(GetUserIniPath()), "GjExport.ini"));
+        }
+
         /// <summary>
         /// 获取安装目录下的默认 ini 路径（只读）
         /// </summary>
@@ -423,7 +428,11 @@ namespace XRDataProcess
             // 2. 读取用户配置（一定可读）
             string userIniPath = GetUserIniPath();
             RepairRoadExcelSettingsIfNeeded(userIniPath);
-            IniFiles inisetting = new IniFiles(userIniPath);
+            ReadIniSettings(new IniFiles(userIniPath));
+        }
+
+        private void ReadIniSettings(IniFiles inisetting)
+        {
             //IniFiles inisetting = new IniFiles(System.Windows.Forms.Application.StartupPath + @"\XRSetting.ini");
             SkinName = inisetting.ReadString("UI", "SkinName", "");
             ICO = inisetting.ReadString("UI", "ICO", "");
@@ -520,8 +529,6 @@ namespace XRDataProcess
 
             IsCheckIRIGPSTime = inisetting.ReadBool("UI", "IsCheckIRIGPSTime", true);
             hasCamsetting = inisetting.ReadBool("UI", "HasCamsetting", false);
-            needSub = inisetting.ReadBool("UI", "NeedSub", false);
-            subData = inisetting.ReadString("UI", "SubData", "");
             recordHumanDis = inisetting.ReadBool("UI", "RecordHumanDis", false);
            
             rutKCorrect = inisetting.ReadDouble("UI", "RutKCorrect", 0.0);
@@ -541,7 +548,6 @@ namespace XRDataProcess
             mptMidCorrect = inisetting.ReadDouble("UI", "mptMidCorrect", 0);
             splitExcelDh = inisetting.ReadBool("UI", "splitExcelDh", true);
             gjLbiOutHight = inisetting.ReadBool("UI", "gjLbiOutHight",false);
-            outDaqAccelerate = inisetting.ReadBool("UI", "outDaqAccelerate", false);
             JSAverageType = inisetting.ReadBool("UI", "JSAverageType", false); 
 
             czJudgeType = inisetting.ReadInteger("UI", "czJudgeType", 0);
@@ -560,23 +566,15 @@ namespace XRDataProcess
             IsOutputLasval = inisetting.ReadBool("UI", "IsOutputLasval", false);
             SmallDiseaseDrawType = inisetting.ReadInteger("UI", "SmallDiseaseDrawType", 0);
 
-            IRIAlgorithmInterval = inisetting.ReadDouble("UI", "IRIAlgorithmInterval", 0.25);
+            IRIAlgorithmInterval = inisetting.ReadDouble("UI", "IRIAlgorithmInterval", 0.1);
 
             outMoHaoData = inisetting.ReadBool("UI", "outMoHaoData",false);
-            is5211MergeArea500 = inisetting.ReadBool("UI", "is5211MergeArea500", true);
+            MergeShortRuralSegments = inisetting.ReadBool("UI", nameof(MergeShortRuralSegments), true);
             RuralDiseaseGroupingGap = inisetting.ReadInteger("UI", nameof(RuralDiseaseGroupingGap), 3);
-            NormalizeSegmentationOptions();
-        }
-
-        internal void NormalizeSegmentationOptions()
-        {
-            // 兼容旧配置：资产表分段优先，不能同时启用短区间合并。
-            if (zcSplit) is5211MergeArea500 = false;
         }
 
         public void WriteData()
         {
-            NormalizeSegmentationOptions();
             try
             {
                 string userIniPath = GetUserIniPath();
@@ -678,8 +676,6 @@ namespace XRDataProcess
 
                 inisetting.WriteBool("UI", "IsCheckIRIGPSTime", IsCheckIRIGPSTime);
                 inisetting.WriteBool("UI", "HasCamsetting", hasCamsetting);
-                inisetting.WriteBool("UI", "NeedSub", needSub);
-                inisetting.WriteString("UI", "SubData", subData);
                 inisetting.WriteBool("UI", "RecordHumanDis", recordHumanDis);
                 inisetting.WriteDouble("UI", "RutKCorrect", rutKCorrect);
                 inisetting.WriteDouble("UI", "RutBCorrect", rutBCorrect);
@@ -698,7 +694,6 @@ namespace XRDataProcess
                 inisetting.WriteDouble("UI", "mptMidCorrect", mptMidCorrect);
                 inisetting.WriteBool("UI", "splitExcelDh", splitExcelDh);
                 inisetting.WriteBool("UI", "gjLbiOutHight", gjLbiOutHight);
-                inisetting.WriteBool("UI", "outDaqAccelerate", outDaqAccelerate);
                 inisetting.WriteBool("UI", "JSAverageType", JSAverageType);
 
                 inisetting.WriteInteger("UI", "czJudgeType", czJudgeType);
@@ -723,7 +718,7 @@ namespace XRDataProcess
                 inisetting.WriteDouble("UI", nameof(IRIAlgorithmInterval), IRIAlgorithmInterval);
 
                 inisetting.WriteBool("UI", "outMoHaoData", outMoHaoData);
-                inisetting.WriteBool("UI", "is5211MergeArea500", is5211MergeArea500);
+                inisetting.WriteBool("UI", nameof(MergeShortRuralSegments), MergeShortRuralSegments);
                 inisetting.WriteInteger("UI", nameof(RuralDiseaseGroupingGap), RuralDiseaseGroupingGap);
 
                     ValidateIniFile(tempIniPath);
@@ -1094,14 +1089,6 @@ namespace XRDataProcess
         //public string real_MM800 = "";
         //农村路是否存在配置文件
         public bool hasCamsetting = false;
-        //需要分段出表
-        public bool needSub = false;
-        public string subData = null;
-        /// <summary>
-        /// 用于记录分段出表当前区间
-        /// 供生成桩号时读取  以确定该用哪个区间进行过滤
-        /// </summary>
-        public string nowSubIndexStr = "";
         //是否记录人工病害
         public bool recordHumanDis = false;
         //合肥报表标志
@@ -1145,7 +1132,6 @@ namespace XRDataProcess
         public bool gjLbiOutHight = false;
 
         //惯导daq文件直接导出文本文件
-        public bool outDaqAccelerate = false;
 
         //车辙评定方式  0平均值 1最大值 2最大值平均
         public int czJudgeType = 0;
@@ -1220,11 +1206,8 @@ namespace XRDataProcess
 
         public int OneTimeTip = 1; //一次性提示次数
 
-      public  double IRIAlgorithmInterval = 0.25; //平整度算法计算间隔
+      public  double IRIAlgorithmInterval = 0.1; //平整度算法计算间隔
 
-        /// <summary>
-        /// 低等级 5211规范要求,是否合并小于500的区间
-        /// </summary>
         private int ruralDiseaseGroupingGap = 3;
         /// <summary>低等级农村公路露骨、松散连续分组桩号间距（米），仅支持2或3。</summary>
         public int RuralDiseaseGroupingGap
@@ -1233,6 +1216,7 @@ namespace XRDataProcess
             set { ruralDiseaseGroupingGap = value == 2 ? 2 : 3; }
         }
 
-        public bool is5211MergeArea500 = true;
+        /// <summary>低等级农村公路常规分段是否合并不足 500 米的评定单元。</summary>
+        public bool MergeShortRuralSegments = true;
     }
 }

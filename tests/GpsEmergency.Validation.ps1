@@ -11,7 +11,7 @@ function SourcePart([string]$start, [string]$end) {
 }
 $types = SourcePart '    public class GPSInfo' '    public class ExcelGPS'
 $length = SourcePart '        private static double calGpsLength' '        private static void RenameFolder'
-$distance = SourcePart '        private static double CalculateHaversineDistance' '        /// 拼接全景图像'
+$distance = SourcePart '        internal static double CalculateHaversineDistance' '        /// 拼接全景图像'
 # 复用真实解析、长度计算、拟合和提交代码；只替换窗体及日志数据容器，避免初始化业务工程。
 $stub = @'
 using System; using System.IO; using System.Linq; using System.Collections.Generic;
@@ -22,7 +22,7 @@ $stub += $length + $distance + '}' + $types
 $stub += @'
 class GpsMatchingResult {
  public GpsEmergencyPlan EmergencyPlan; public string SyncSource="test", GpsSource="test";
- public bool Success, EmergencyUsed; public List<string> Details=new List<string>();
+ public int MatchedRows; public bool Success, EmergencyUsed; public List<string> Details=new List<string>();
  public void AddDetail(string text) { Details.Add(text); }
 }
 }

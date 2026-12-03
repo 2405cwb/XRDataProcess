@@ -56,6 +56,7 @@ namespace XRDataProcess
                     string high = Path.Combine(_DataDir.FullName, "HighGps2Mile.txt");
                     if (File.Exists(high)) File.Delete(high);
                     File.WriteAllLines(Path.Combine(_DataDir.FullName, "GenerateGPSMessage.txt"), new[] { note });
+                    result.MatchedRows = plan.MappedLines.Length;
                     result.AddDetail(note); result.Success = true; result.EmergencyUsed = true;
                 }
                 catch (Exception ex)

@@ -40,15 +40,16 @@ if (Test-Path -LiteralPath $MainAssembly) {
         $type = $assembly.GetType('XRDataProcess.MainForm', $true)
         $flags = [Reflection.BindingFlags]'NonPublic,Instance'
         $main = [Runtime.Serialization.FormatterServices]::GetUninitializedObject($type)
-        $ribbon = New-Object DevExpress.XtraBars.Ribbon.RibbonControl
-        $group = New-Object DevExpress.XtraBars.Ribbon.RibbonPageGroup
-        $type.GetField('ribbonControl1', $flags).SetValue($main, $ribbon)
-        $type.GetField('ribbonPageGroup8', $flags).SetValue($main, $group)
-        $type.GetMethod('InitializeOfficeRepairButton', $flags).Invoke($main, @()) | Out-Null
-        $buttons = @($group.ItemLinks | Where-Object { $_.Item.Name -eq 'barButtonOfficeRepair' })
-        if ($buttons.Count -ne 1 -or $buttons[0].Item.Caption -ne '报表环境检测') { throw '公共功能入口验证失败' }
-        if (-not ($assembly.GetReferencedAssemblies() | Where-Object Name -eq 'OfficeRepairTool')) { throw '检测工具引用缺失' }
-        $group.Dispose(); $ribbon.Dispose()
+        $baseConstructor = $type.BaseType.GetConstructor([Reflection.BindingFlags]'Public,NonPublic,Instance', $null, [Type]::EmptyTypes, $null)
+        $baseConstructor.Invoke($main, [Reflection.BindingFlags]::Default, $null, @(), $null) | Out-Null
+        try {
+            $type.GetMethod('InitializeComponent', $flags).Invoke($main, @()) | Out-Null
+            $group = $type.GetField('ribbonPageGroup8', $flags).GetValue($main)
+            $buttons = @($group.ItemLinks | Where-Object { $_.Item.Name -eq 'barButtonOfficeRepair' })
+            if ($buttons.Count -ne 1 -or $buttons[0].Item.Caption -ne '报表环境检测') { throw '公共功能入口验证失败' }
+            if (-not ($assembly.GetReferencedAssemblies() | Where-Object Name -eq 'OfficeRepairTool')) { throw '检测工具引用缺失' }
+        }
+        finally { $main.Dispose() }
         Write-Output 'Main menu integration : passed'
     }
     finally { [AppDomain]::CurrentDomain.remove_AssemblyResolve($resolve) }

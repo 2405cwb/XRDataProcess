@@ -3,6 +3,22 @@
 namespace hnCalcuIRIMethodApiWrapper
 {
 	hn::hnCalcuIRIMethodApi* calcuIRIApi = new hn::hnCalcuIRIMethodApi();
+    bool _stdcall exportInertialSamples(const char* path)
+    {
+        return calcuIRIApi->exportInertialSamples(path);
+    }
+
+    bool _stdcall integrateInertialSamples(const char* source, const char* destination)
+    {
+        return calcuIRIApi->integrateInertialSamples(source, destination);
+    }
+
+    int _stdcall integrateInertialArrays(const double* time, const double* distance, const double* acceleration,
+        int count, double* output, int capacity)
+    {
+        return calcuIRIApi->integrateInertialArrays(time, distance, acceleration, count, output, capacity);
+    }
+
 	void _stdcall setParam(const char* strDaqPath, int nImuHz)
 	{
 		calcuIRIApi->setParam(strDaqPath,nImuHz);

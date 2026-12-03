@@ -37,7 +37,6 @@
             this.rb_roadCrossing = new System.Windows.Forms.CheckBox();
             this.ck_th = new System.Windows.Forms.CheckBox();
             this.checkBox4 = new System.Windows.Forms.CheckBox();
-            this.checkBox5 = new System.Windows.Forms.CheckBox();
             this.checkBox7 = new System.Windows.Forms.CheckBox();
             this.label9 = new System.Windows.Forms.Label();
             this.textBox1 = new System.Windows.Forms.TextBox();
@@ -59,7 +58,6 @@
             this.flowLayoutPanel4 = new System.Windows.Forms.FlowLayoutPanel();
             this.checkBox_out_imgname = new System.Windows.Forms.CheckBox();
             this.checkBox_out_info = new System.Windows.Forms.CheckBox();
-            this.checkBox8 = new System.Windows.Forms.CheckBox();
             this.checkBox6 = new System.Windows.Forms.CheckBox();
             this.groupBox6 = new System.Windows.Forms.GroupBox();
             this.flowLayoutPanel3 = new System.Windows.Forms.FlowLayoutPanel();
@@ -251,7 +249,6 @@
             this.flowLayoutPanel13.Controls.Add(this.rb_roadCrossing);
             this.flowLayoutPanel13.Controls.Add(this.ck_th);
             this.flowLayoutPanel13.Controls.Add(this.checkBox4);
-            this.flowLayoutPanel13.Controls.Add(this.checkBox5);
             this.flowLayoutPanel13.Controls.Add(this.checkBox7);
             this.flowLayoutPanel13.Controls.Add(this.label9);
             this.flowLayoutPanel13.Controls.Add(this.textBox1);
@@ -297,16 +294,7 @@
             this.checkBox4.Text = "国检转换GPS是否导出高程";
             this.checkBox4.UseVisualStyleBackColor = true;
             // 
-            // checkBox5
             // 
-            this.checkBox5.AutoSize = true;
-            this.checkBox5.Location = new System.Drawing.Point(3, 31);
-            this.checkBox5.Name = "checkBox5";
-            this.checkBox5.Size = new System.Drawing.Size(232, 22);
-            this.checkBox5.TabIndex = 5;
-            this.checkBox5.Text = "直接导出惯导加速度文件";
-            this.checkBox5.UseVisualStyleBackColor = true;
-            this.checkBox5.CheckedChanged += new System.EventHandler(this.checkBox5_CheckedChanged);
             // 
             // checkBox7
             // 
@@ -512,7 +500,6 @@
             // 
             this.flowLayoutPanel4.Controls.Add(this.checkBox_out_imgname);
             this.flowLayoutPanel4.Controls.Add(this.checkBox_out_info);
-            this.flowLayoutPanel4.Controls.Add(this.checkBox8);
             this.flowLayoutPanel4.Controls.Add(this.checkBox6);
             this.flowLayoutPanel4.Dock = System.Windows.Forms.DockStyle.Fill;
             this.flowLayoutPanel4.Location = new System.Drawing.Point(3, 24);
@@ -543,17 +530,6 @@
             this.checkBox_out_info.TabIndex = 4;
             this.checkBox_out_info.Text = "报表导出车速和打标";
             this.checkBox_out_info.UseVisualStyleBackColor = true;
-            // 
-            // checkBox8
-            // 
-            this.checkBox8.AutoSize = true;
-            this.checkBox8.Location = new System.Drawing.Point(425, 3);
-            this.checkBox8.Name = "checkBox8";
-            this.checkBox8.Size = new System.Drawing.Size(340, 22);
-            this.checkBox8.TabIndex = 3;
-            this.checkBox8.Text = "根据资产表分段(资产表定制模板勿选)";
-            this.checkBox8.UseVisualStyleBackColor = true;
-            this.checkBox8.CheckedChanged += new System.EventHandler(this.checkBox8_CheckedChanged);
             // 
             // checkBox6
             // 
@@ -1702,7 +1678,7 @@
             this.is5211MergeArea500_ck.Name = "is5211MergeArea500_ck";
             this.is5211MergeArea500_ck.Size = new System.Drawing.Size(205, 22);
             this.is5211MergeArea500_ck.TabIndex = 10;
-            this.is5211MergeArea500_ck.Text = "是否合并小于500区间";
+            this.is5211MergeArea500_ck.Text = "合并小于 500 米的分段";
             this.is5211MergeArea500_ck.UseVisualStyleBackColor = true;
             this.is5211MergeArea500_ck.Visible = false;
             // 
@@ -1885,7 +1861,6 @@
         private System.Windows.Forms.RadioButton radioButton35;
         private System.Windows.Forms.CheckBox ck_th;
         private System.Windows.Forms.CheckBox checkBox4;
-        private System.Windows.Forms.CheckBox checkBox5;
         private System.Windows.Forms.GroupBox groupBox18;
         private System.Windows.Forms.FlowLayoutPanel flowLayoutPanel14;
         private System.Windows.Forms.RadioButton radioButton33;
@@ -1895,7 +1870,6 @@
         private System.Windows.Forms.RadioButton radioButton42;
         private System.Windows.Forms.Label label9;
         private System.Windows.Forms.TextBox textBox1;
-        private System.Windows.Forms.CheckBox checkBox8;
         private System.Windows.Forms.Label label10;
         private System.Windows.Forms.TextBox txt_SplitDistance;
         private System.Windows.Forms.RadioButton radioButton36;

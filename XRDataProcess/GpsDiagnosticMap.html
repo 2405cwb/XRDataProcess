@@ -1,0 +1,112 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>天地图</title>
+<style>
+html, body, #map { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: #f7fafd; font: 13px "Microsoft YaHei UI", sans-serif; color: #263b50; }
+#state { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10000;
+    padding: 7px 12px; background: #fff; border: 1px solid #ccd8e5; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="map" aria-label="天地图 GPS 轨迹"></div>
+<div id="state" role="status">正在加载天地图…</div>
+<script src="__TIANDITU_API__"></script>
+<script>
+"use strict";
+
+const bridge = window.chrome.webview;
+const state = document.getElementById("state");
+let map;
+let overlays = [];
+let marker;
+let bounds;
+let receivedTracks = false;
+
+function fit() {
+    if (!bounds) return;
+    const [west, south, east, north] = bounds;
+    if (west === east && south === north) map.centerAndZoom(new T.LngLat(west, south), 17);
+    else map.setViewport([new T.LngLat(west, south), new T.LngLat(east, north)]);
+}
+
+function updateTracks(tracks) {
+    for (const item of overlays) map.removeOverLay(item);
+    if (marker) map.removeOverLay(marker);
+    marker = null;
+    overlays = [];
+    bounds = null;
+    for (const track of tracks) {
+        for (const segment of track.segments) {
+            const points = segment.map(([lng, lat]) => {
+                if (!bounds) bounds = [lng, lat, lng, lat];
+                else {
+                    bounds[0] = Math.min(bounds[0], lng);
+                    bounds[1] = Math.min(bounds[1], lat);
+                    bounds[2] = Math.max(bounds[2], lng);
+                    bounds[3] = Math.max(bounds[3], lat);
+                }
+                return new T.LngLat(lng, lat);
+            });
+            const overlay = points.length === 1
+                ? new T.Circle(points[0], 2, { color: track.color, fillColor: track.color, fillOpacity: 0.85, weight: 1 })
+                : new T.Polyline(points, { color: track.color, weight: 4, opacity: 0.85 });
+            map.addOverLay(overlay);
+            overlays.push(overlay);
+        }
+    }
+    if (bounds && !receivedTracks) fit();
+    receivedTracks = receivedTracks || !!bounds;
+}
+
+function locate(point) {
+    if (marker) map.removeOverLay(marker);
+    const position = new T.LngLat(point.lng, point.lat);
+    marker = new T.Marker(position);
+    map.addOverLay(marker);
+    if (point.center) map.centerAndZoom(position, Math.max(15, map.getZoom()));
+}
+
+function failed() {
+    if (map) return;
+    state.textContent = "天地图加载失败，可切换到离线轨迹。";
+    bridge.postMessage({ type: "failed" });
+}
+
+function initialize() {
+    try {
+        const instance = new T.Map("map", { projection: "EPSG:4326" });
+        instance.centerAndZoom(new T.LngLat(104, 35), 4);
+        instance.setMaxZoom(18);
+        instance.enableScrollWheelZoom();
+        instance.addControl(new T.Control.Zoom());
+        instance.on("click", event => bridge.postMessage({
+            type: "pick", lng: event.lnglat.lng, lat: event.lnglat.lat, zoom: instance.getZoom()
+        }));
+        map = instance;
+        state.hidden = true;
+        bridge.postMessage({ type: "ready" });
+    } catch {
+        failed();
+    }
+}
+window.addEventListener("load", initialize, { once: true });
+
+bridge.addEventListener("message", event => {
+    if (!map) return;
+    try {
+        const message = event.data;
+        if (message.type === "tracks") updateTracks(message.tracks);
+        else if (message.type === "locate") locate(message);
+        else if (message.type === "fit") fit();
+    } catch {
+        state.hidden = false;
+        state.textContent = "地图轨迹显示失败，可切换到离线轨迹。";
+    }
+});
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 ﻿using DevExpress.XtraEditors;
 using Farmework.Other.enumTools;
+using Framework.Other;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -22,22 +23,11 @@ namespace XRDataProcess.toolForms
         private readonly ToolTip outputTips = new ToolTip();
         public HashSet<string> SelectedOutputs { get; private set; }
         public bool UsesOutputSelection { get; private set; }
-        private readonly ComboBoxEdit segmentation = new ComboBoxEdit();
-        private readonly List<ProjectInfo> projects;
-        private AssetLedger pendingLedger;
-        private string assetLoadError;
-        private readonly Label assetSource = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        public bool UsesAssetSegmentation { get { return segmentation.SelectedIndex == 1; } }
-        public gjModelSelectForm() : this(new ProjectInfo[0]) { }
-        internal gjModelSelectForm(IEnumerable<ProjectInfo> selectedProjects)
-        {  
-            projects = selectedProjects.ToList();
+        public gjModelSelectForm()
+        {
             this.StartPosition = FormStartPosition.CenterParent;
             InitializeComponent();
             BuildOutputOptions();
-            try { pendingLedger = AssetLedgerService.Suggested(projects); }
-            catch (Exception ex) { assetLoadError = ex.Message; }
-            RefreshAssetSource();
         }
 
         private void simpleButton1_Click(object sender, EventArgs e)
@@ -53,22 +43,10 @@ namespace XRDataProcess.toolForms
                 XtraMessageBox.Show(this, "请至少选择一项输出内容。", "国检转换");
                 return;
             }
-            if (UsesOutputSelection && UsesAssetSegmentation)
+            try { SavePreferences(XRSetting.OpenGjExportPreferences(), mode); }
+            catch (Exception)
             {
-                if (pendingLedger == null) { XtraMessageBox.Show(this, "请先选择可用的资产表。\r\n" + assetLoadError, "国检转换"); return; }
-                var problems = new List<string>();
-                foreach (var project in projects)
-                {
-                    try { var check = AssetLedgerService.Check(pendingLedger, project); if (!check.Valid) problems.Add(project._RoadCode + "：" + check.Detail); }
-                    catch (Exception ex) { problems.Add(project._RoadCode + "：" + ex.Message); }
-                }
-                if (projects.Count > 0 && problems.Count == projects.Count)
-                {
-                    XtraMessageBox.Show(this, "没有通过资产校验的工程，请修正或重新选择资产表。\r\n" + string.Join("\r\n", problems.Take(10)), "国检转换"); return;
-                }
-                if (problems.Count > 0 && XtraMessageBox.Show(this, "以下工程无法按当前资产表转换，其余工程继续？\r\n" + string.Join("\r\n", problems.Take(10)), "资产表校验", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-                try { AssetLedgerService.SaveAndBind(pendingLedger, projects); }
-                catch (Exception ex) { XtraMessageBox.Show(this, "资产表保存失败：" + ex.Message, "国检转换"); return; }
+                XtraMessageBox.Show(this, "无法保存国检转换设置。本次导出将继续。", "国检转换");
             }
             _Setting.gjStandardNew = mode;
             this.DialogResult = DialogResult.OK;
@@ -86,42 +64,26 @@ namespace XRDataProcess.toolForms
             MinimumSize = Size;
             MaximizeBox = false;
             int line = Math.Max(36, Font.Height + 16);
-            var inputs = new TableLayoutPanel { Dock = DockStyle.Top, Height = line * 3 + 22, ColumnCount = 3, RowCount = 3, Padding = new Padding(20, 12, 20, 8), BackColor = Color.FromArgb(237, 244, 246) };
+            var inputs = new TableLayoutPanel { Dock = DockStyle.Top, Height = line * 2 + 22, ColumnCount = 2, RowCount = 2, Padding = new Padding(20, 12, 20, 8), BackColor = Color.FromArgb(237, 244, 246) };
             inputs.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             inputs.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            inputs.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            for (int row = 0; row < 3; row++) inputs.RowStyles.Add(new RowStyle(SizeType.Percent, 33.333F));
+            for (int row = 0; row < 2; row++) inputs.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
             Controls.Remove(labelControl1); Controls.Remove(comboBoxEdit1);
             labelControl1.Dock = DockStyle.Fill; labelControl1.AutoSizeMode = LabelAutoSizeMode.Default;
             labelControl1.MinimumSize = new Size(TextRenderer.MeasureText(labelControl1.Text, Font).Width + 16, 0);
             comboBoxEdit1.Dock = DockStyle.Fill;
             comboBoxEdit1.Properties.Appearance.Font = Font;
             labelControl1.Appearance.Font = Font;
-            inputs.Controls.Add(labelControl1, 0, 0); inputs.Controls.Add(comboBoxEdit1, 1, 0); inputs.SetColumnSpan(comboBoxEdit1, 2);
+            inputs.Controls.Add(labelControl1, 0, 0); inputs.Controls.Add(comboBoxEdit1, 1, 0);
             var segmentLabel = new Label { Text = "分段依据", AutoSize = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
             inputs.Controls.Add(segmentLabel, 0, 1);
-            segmentation.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
-            segmentation.Properties.Items.AddRange(new object[] { "国检规定区间（不使用资产表）", "按资产表分段" });
-            segmentation.SelectedIndex = 0; segmentation.Dock = DockStyle.Fill;
-            segmentation.Properties.Appearance.Font = Font;
-            inputs.Controls.Add(segmentation, 1, 1);
-            var assets = new SimpleButton { Text = "选择 / 查看资产表", Dock = DockStyle.Fill, MinimumSize = new Size(TextRenderer.MeasureText("选择 / 查看资产表", Font).Width + 28, 0) };
-            assets.Appearance.Font = Font;
-            inputs.Controls.Add(assets, 2, 1); Controls.Add(inputs);
-            inputs.Controls.Add(assetSource, 0, 2); inputs.SetColumnSpan(assetSource, 3);
-            outputTips.SetToolTip(segmentation, "默认使用国检规定的采样区间，不受报表资产设置影响。按资产表分段时，统计成果采用资产区间及材质；原始断面和高程仍按原始采样间距输出。请确认接收方允许资产区间。 ");
-            segmentation.SelectedIndexChanged += (s, e) => RefreshAssetSource();
-            assets.Click += (s, e) =>
+            var segmentValue = new Label
             {
-                using (var dialog = new AssetLedgerDialog(projects, true, pendingLedger))
-                {
-                    if (dialog.ShowDialog(this) == DialogResult.OK)
-                    {
-                        pendingLedger = dialog.Document; assetLoadError = null;
-                        segmentation.SelectedIndex = 1; RefreshAssetSource();
-                    }
-                }
+                Name = "segmentationBasis", Text = "国检规定区间",
+                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft
             };
+            inputs.Controls.Add(segmentValue, 1, 1);
+            Controls.Add(inputs);
             comboBoxEdit1.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
             var group = new GroupControl { Text = "输出内容", Dock = DockStyle.Fill };
             group.AppearanceCaption.Font = Font;
@@ -152,13 +114,6 @@ namespace XRDataProcess.toolForms
             CancelButton = simpleButton2;
             comboBoxEdit1.SelectedIndexChanged += (s, e) => RefreshOutputOptions();
             Disposed += (s, e) => { outputTips.Dispose(); foreach (var box in outputChecks.Values) box.Dispose(); };
-        }
-
-        private void RefreshAssetSource()
-        {
-            assetSource.ForeColor = UsesAssetSegmentation && pendingLedger == null ? Color.Firebrick : Color.FromArgb(37, 86, 96);
-            assetSource.Text = !UsesAssetSegmentation ? "国检规定区间" : pendingLedger == null ? "资产记录不可用：" + assetLoadError : "资产来源：" + pendingLedger.Source;
-            outputTips.SetToolTip(assetSource, assetSource.Text);
         }
 
         private void RefreshOutputOptions()
@@ -201,6 +156,29 @@ namespace XRDataProcess.toolForms
             this.DialogResult = DialogResult.Cancel;
         }
 
+        private void SavePreferences(IniFiles preferences, hnEnumTools.CityModelItem mode)
+        {
+            string uncheckedOutputs = string.Join(",", outputChecks.Where(pair => !pair.Value.Checked).Select(pair => pair.Key));
+            string value = string.Join("|", ((int)mode).ToString(), "0", uncheckedOutputs);
+            preferences.WriteString("GjExport", _Setting.ParmStyle.ToString(), value);
+        }
+
+        private void RestorePreferences(IniFiles preferences)
+        {
+            string[] value = preferences.ReadString("GjExport", _Setting.ParmStyle.ToString(), "").Split('|');
+            int mode;
+            if (value.Length != 3 || !int.TryParse(value[0], out mode) || (value[1] != "0" && value[1] != "1"))
+                return;
+
+            int index = comboBoxEdit1.Properties.Items.IndexOf(((hnEnumTools.CityModelItem)mode).ToString());
+            if (index < 0) return;
+
+            comboBoxEdit1.SelectedIndex = index;
+            var uncheckedOutputs = new HashSet<string>(value[2].Split(','));
+            foreach (var pair in outputChecks)
+                pair.Value.Checked = !uncheckedOutputs.Contains(pair.Key);
+        }
+
         private void gjModelSelectForm_Load(object sender, EventArgs e)
         {
             this.comboBoxEdit1.Properties.Items.Clear();
@@ -227,6 +205,8 @@ namespace XRDataProcess.toolForms
                 }
             }
             if (comboBoxEdit1.SelectedIndex < 0) comboBoxEdit1.SelectedIndex = 0;
+            try { RestorePreferences(XRSetting.OpenGjExportPreferences()); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("读取国检转换设置失败：" + ex.Message); }
             RefreshOutputOptions();
         }
     }

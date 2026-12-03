@@ -27,11 +27,8 @@ namespace XRDataProcess
         public 软件设置()
         {
             InitializeComponent();
-            // 分段选择属于具体导出任务，不再由软件设置中的全局开关控制。
-            checkBox8.Visible = is5211MergeArea500_ck.Visible = false;
-            checkBox8.Parent.Controls.Remove(checkBox8);
-            is5211MergeArea500_ck.Parent.Controls.Remove(is5211MergeArea500_ck);
-            is5211MergeArea500_ck.CheckedChanged += is5211MergeArea500_ck_CheckedChanged;
+            is5211MergeArea500_ck.Visible = _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel;
+            is5211MergeArea500_ck.Checked = _Setting.MergeShortRuralSegments;
             InitializeRuralDiseaseGroupingGap();
         }
         /// <summary>
@@ -116,14 +113,6 @@ namespace XRDataProcess
             else if (radioButton40.Checked)
             {
                  _Setting.czJudgeType = 2;
-            }
-            if (checkBox5.Checked)
-            {
-                _Setting.outDaqAccelerate = true;
-            }
-            else
-            {
-                _Setting.outDaqAccelerate = false;
             }
             if (checkBox4.Checked)
             {
@@ -319,8 +308,12 @@ namespace XRDataProcess
                     _Setting.cmop_rows = 33;
                 }
             }
-            if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel && ruralDiseaseGroupingGapCombo != null)
-                _Setting.RuralDiseaseGroupingGap = ruralDiseaseGroupingGapCombo.SelectedIndex == 0 ? 2 : 3;
+            if (_Setting.ParmStyle == StandardParmType.RuralRoadlowLevel)
+            {
+                _Setting.MergeShortRuralSegments = is5211MergeArea500_ck.Checked;
+                if (ruralDiseaseGroupingGapCombo != null)
+                    _Setting.RuralDiseaseGroupingGap = ruralDiseaseGroupingGapCombo.SelectedIndex == 0 ? 2 : 3;
+            }
             _Setting.WriteData();
             _RoadConfig.WriteData();
             if (old_drawdis != _Setting.SelectDrawDis
@@ -814,17 +807,6 @@ namespace XRDataProcess
         }
         private void LoadLowVillageRoad()
         {
-            // 低等级农村公路的分段在出表窗口选择，短区间合并是常规出表固定规则。
-            is5211MergeArea500_ck.Visible = false;
-            checkBox8.Visible = false;
-            if (_Setting.is5211MergeArea500)
-            {
-                is5211MergeArea500_ck.Checked = true;
-            }
-            else
-            {
-                is5211MergeArea500_ck.Checked = false;
-            }
             if (_Setting.SelectDrawDis == 1)
             {
                 radioButton35.Visible = false;
@@ -1076,14 +1058,6 @@ namespace XRDataProcess
             {
                 radioButton40.Checked = true;
             }
-            if (_Setting.outDaqAccelerate)
-            {
-                checkBox5.Checked = true;
-            }
-            else
-            {
-                checkBox5.Checked =false;
-            }
 
             if (_Setting.gjLbiOutHight)
             {
@@ -1138,14 +1112,6 @@ namespace XRDataProcess
             }     
             int heFeiSplit = _Setting.hefei2MinSplit;
             textBox1.Text = heFeiSplit.ToString();
-            if (_Setting.zcSplit)
-            {
-                checkBox8.Checked = true;
-            }
-            else
-            {
-                checkBox8.Checked = false;
-            }
             if (_Setting.splitExcelDh)
             {
                 ck_th.Checked = true;
@@ -1355,11 +1321,6 @@ namespace XRDataProcess
 
         }
 
-        private void checkBox5_CheckedChanged(object sender, EventArgs e)
-        {
-
-        }
-
         private void textBox2_TextChanged(object sender, EventArgs e)
         {
 
@@ -1373,16 +1334,6 @@ namespace XRDataProcess
         private void ck_th_CheckedChanged(object sender, EventArgs e)
         {
 
-        }
-
-        private void checkBox8_CheckedChanged(object sender, EventArgs e)
-        {
-            if (checkBox8.Checked) is5211MergeArea500_ck.Checked = false;
-        }
-
-        private void is5211MergeArea500_ck_CheckedChanged(object sender, EventArgs e)
-        {
-            if (is5211MergeArea500_ck.Checked) checkBox8.Checked = false;
         }
 
         private void tabPage1_Click(object sender, EventArgs e)

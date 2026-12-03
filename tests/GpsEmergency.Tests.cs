@@ -19,8 +19,33 @@ class GpsEmergencyTests
         return Enumerable.Range(0, 101).Select(i => new MapGPSMile { _gpsinfo = new GPSInfo { _utctime = new DateTime().AddSeconds(500 + i) },
             _dmi = (float)Travel(20 + i), _mile = (int)Travel(20 + i) }).ToList();
     }
+    static bool TimeMismatch(DateTime gpsStart, DateTime gpsEnd, DateTime syncStart, DateTime syncEnd)
+    {
+        var gps = new List<GPSInfo> { new GPSInfo { _utctime = gpsStart }, new GPSInfo { _utctime = gpsEnd } };
+        var sync = new List<MapGPSMile>
+        {
+            new MapGPSMile { _gpsinfo = new GPSInfo { _utctime = syncStart } },
+            new MapGPSMile { _gpsinfo = new GPSInfo { _utctime = syncEnd } }
+        };
+        return GpsEmergencyRecovery.IsTimeMismatch(gps, sync);
+    }
+
+    static void CheckTimeBoundaries()
+    {
+        DateTime midnight = DateTime.MinValue;
+        DateTime tenSeconds = midnight.AddSeconds(10);
+        DateTime twentySeconds = midnight.AddSeconds(20);
+        DateTime thirtySeconds = midnight.AddSeconds(30);
+        Check(!TimeMismatch(midnight, twentySeconds, midnight.AddSeconds(2), tenSeconds), "overlap from UTC midnight does not overflow");
+        Check(!TimeMismatch(midnight, tenSeconds, twentySeconds, thirtySeconds), "sync exactly ten seconds after GPS is tolerated");
+        Check(TimeMismatch(midnight, tenSeconds, twentySeconds.AddTicks(1), thirtySeconds), "sync more than ten seconds after GPS is mismatched");
+        Check(!TimeMismatch(twentySeconds, thirtySeconds, midnight, tenSeconds), "sync exactly ten seconds before GPS is tolerated");
+        Check(TimeMismatch(twentySeconds, thirtySeconds, midnight, tenSeconds.AddTicks(-1)), "sync more than ten seconds before GPS is mismatched");
+    }
+
     static void Main(string[] args)
     {
+        CheckTimeBoundaries();
         string reason; var gps = Gps(); var sync = Sync();
         var plan = GpsEmergencyRecovery.Fit(gps, sync, out reason);
         Check(plan != null, "variable-speed route can recover");

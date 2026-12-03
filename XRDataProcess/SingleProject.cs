@@ -604,21 +604,27 @@ namespace XRDataProcess
                     //只有加速度
                     irPath = di.CreateSubdirectory("IRIMTD\\DAQ0");
                 }
-                string strResamplePath250 = irPath.FullName + "\\ReSample250.txt";
-                string strSaveIRIPath10 = irPath.FullName + "\\IRI_10m.txt";
-                string strSaveIRIPath100 = irPath.FullName + "\\IRI_100m.txt";
-                string strSaveIRIPath1000 = irPath.FullName + "\\IRI_1000m.txt";
-                //{149656288595357090_S312_沿黄线_HNJC-A0000_20220318_143921}_2000_2000_0783_1044
+                string road = _ProjectInfo._RoadCode;
+                string county = road.Length >= 10 ? road.Substring(4, 6) : _ProjectInfo._CityCode;
+                if (road.Length < 4 || !Regex.IsMatch(county ?? "", @"^[0-9]{6}$"))
+                    return false;
+                if (!DateTime.TryParseExact(_ProjectInfo._DataDate + _ProjectInfo._DataTime, "yyyyMMddHHmmss",
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None,
+                    out DateTime surveyTime))
+                    return false;
 
-                setParam(files[0].FullName, 900);
-                setSaveResamplePath(strResamplePath250);
-                setSaveIRIPath10(strSaveIRIPath10, true);
-                setSaveIRIPath100(strSaveIRIPath100, true);
-                setSaveIRIPath1000(strSaveIRIPath1000, true);
-                setIsOnRight(1);
-                bool result = calcuIRI();
-
-                return result;
+                try
+                {
+                    ExportInertialDaqWithProgress(files[0].FullName, road.Substring(0, 4), county,
+                        _ProjectInfo._StartMile, _ProjectInfo._Direction < 0, irPath.Name == "DAQ1",
+                        surveyTime, irPath.FullName, process.ReportCalculationProgress, out _);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    process.TextInfoAdd(ex.Message);
+                    return false;
+                }
 
             }
             else
@@ -630,95 +636,6 @@ namespace XRDataProcess
 
 
         }
-        /// <summary>
-        /// 直接将daq转为加速度文件
-        /// </summary>
-        public static void computeDaqToAcce(List<string> daqFiles)
-        {
-            if (daqFiles.Count < 1)
-            {
-                return;
-            }
-            string firstDaqName = System.IO.Path.GetFileNameWithoutExtension(daqFiles[0]);
-            string[] nameSplits = firstDaqName.Split('_');
-            if (nameSplits.Length < 6)
-            {
-                MessageBox.Show("文件名称不符合规定，请检查");
-                return;
-            }
-            ConventGetRoadNumberForm form = new ConventGetRoadNumberForm(nameSplits[1]);
-            form.ShowDialog();
-            if (!form.Ok)
-            {
-                return;
-            }
-            string CityCode = form.CityNum;
-
-            foreach (var daq in daqFiles)
-            {
-                string daqName = System.IO.Path.GetFileNameWithoutExtension(daq);
-                //20250811 根据河南交发院需求对输出文件名称进行修改
-                //309083419481050114_Y002_睦邻大道_20240728_162458_20240728_2174_2154_0691_0045 =>
-                //路线编码(C001)行政代码(410324)上下行(上行A下行B)-a-起点桩号(0.000)-检测时间(20240520082045)
-                // C001410324A - a - 0.000 - 20240520082045
-                string[] nowNameSplits = daqName.Split('_');
-
-                if (nowNameSplits.Length < 6 || nowNameSplits[1].Length < 4)
-                {
-                    MessageBox.Show($"{daqName}文件名称不符合规定，请检查", "提示", MessageBoxButtons.OK);
-                    continue;
-                }
-                string temp = nowNameSplits[1].Substring(0, 4);
-                string RoadCode = $"{temp}{CityCode}A"; //路线编码+县级行政代码+方向
-                string RoadName = "a";
-                string sMile = "0.000";
-                string time = nowNameSplits[3] + nowNameSplits[4];
-
-                string path = System.IO.Path.GetDirectoryName(daq);
-                string fileName = string.Join("_", RoadCode, RoadName, sMile, time);
-
-                string savePath = path + "\\" + fileName + ".txt";
-                setParam(daq, 900);
-                calcuCelerator(savePath);
-                List<string> texts = File.ReadAllLines(savePath).ToList();
-
-                // 处理每一行：将第二列乘以0.001
-                List<string> newTexts = texts
-
-     .Select(line =>
-     {
-         string[] columns = line.Split(',');
-         if (columns.Length >= 1 && double.TryParse(columns[0], out double value0))
-         {
-             columns[0] = value0.ToString("f6");
-         }
-         if (columns.Length >= 2 && double.TryParse(columns[1], out double value1))
-         {
-             columns[1] = (value1 * 0.001).ToString("f6"); // 第二列单位转换为m
-         }
-         if (columns.Length >= 3 && double.TryParse(columns[2], out double value2))
-         {
-             columns[2] = value2.ToString("f5");
-         }
-         if (columns.Length >= 4 && double.TryParse(columns[3], out double value3))
-         {
-             columns[3] = value3.ToString("f5");
-         }
-         if (columns.Length >= 5 && double.TryParse(columns[4], out double value4))
-         {
-             columns[4] = value4.ToString("f5");
-         }
-         return string.Join(",", columns);
-     })
-     .ToList();
-
-                newTexts.Insert(0, "时长,起点桩号(km),左加速度(m/s²),右加速度(m/s²),速度(m/s)");
-                File.WriteAllLines(savePath, newTexts);
-            }
-
-            MessageBox.Show("加速度文本文件生成完成!");
-        }
-
         /// <summary>
         /// 计算或读取IRI、MTD和Rut
         /// 函数用多线程实现
@@ -1616,8 +1533,7 @@ namespace XRDataProcess
         public void GenerateExcel_Street(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls)
         {
             _shownReportDataIssueSignatures.Clear();
-            if (!_Setting.needSub)
-                if (LoadProjInfoData() == false) return;
+            if (!LoadProjInfoData()) return;
 
             switch (_Setting.ParmStyle)
             {
@@ -2553,10 +2469,7 @@ namespace XRDataProcess
                 {
                     for (int i = 0; i < xlslen[3].Length; ++i)
                     {
-                        if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], true, false, false, false, false, _Setting.PartType, false, false))
-                            MyExcelCity.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
-                        else
-                            ShowReportDataLoadError();
+                        MyExcelCity.ExportPciWithDiagnostics(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[3][i]);
                     }
                 }
                 if (IsOutputxls[4])
@@ -4854,7 +4767,6 @@ namespace XRDataProcess
             _Setting.zcSplit = false; 
             _Setting.hefeiOutExcel2 = false;
             _Setting.banMarkSign = false;
-            _Setting.is5211MergeArea500 = false;
             _Setting.OutRut = 0;
             //_RoadConfig.DetectWidth = 3.2;
             //_RoadConfig.RealWidth = 3.2;
@@ -8645,10 +8557,7 @@ namespace XRDataProcess
                 }
                 if (IsOutputxls[3])
                 {
-                    if (MyExcelCity.InitProData(_DataDir, _ProjectInfo, _Setting.PartType_Dmi_Len, true, false, false, false, false, _Setting.PartType, false, false))
-                        MyExcelCity.OutputPCI(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
-                    else
-                        ShowReportDataLoadError();
+                    MyExcelCity.ExportPciWithDiagnostics(excelApp, xlspath, _ProjectInfo, _DataDir, _Setting.PartType_Dmi_Len);
                 }
                 if (IsOutputxls[4])
                 {
@@ -8852,11 +8761,7 @@ namespace XRDataProcess
         public void GenerateExcel(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls, LaneProjectClass laneinfo = null)
         {
             _shownReportDataIssueSignatures.Clear();
-            if (!_Setting.needSub)
-            {
-                if (LoadProjInfoData() == false) return;
-
-            }
+            if (!LoadProjInfoData()) return;
 
             switch (_Setting.ParmStyle)
             {
@@ -8955,8 +8860,7 @@ namespace XRDataProcess
 
         public void BkExcel(MSExcel.Application excelApp, string xlspath)
         {
-            if (!_Setting.needSub)
-                if (LoadProjInfoData() == false) return;
+            if (!LoadProjInfoData()) return;
             if (_Setting.ParmStyle == StandardParmType.DegreeRoad2007)
             {
                 if (MyExcelDegree2007.InitProData(_DataDir, _ProjectInfo, 100, true, false, false, false, false))
@@ -9360,7 +9264,7 @@ namespace XRDataProcess
         ///文件格式
         ///GPS时间 里程
         ///每2米一行，第一行的里程从0开始，中间不足的地方用线性插值获取GPS时间
-        private bool GetRoadGPSTime2Dmi(string ImgSource)
+        private bool GetRoadGPSTime2Dmi(string ImgSource, string triggerPath = null)
         {
             string gpsModelFile = _DataDir.FullName + "\\GPSModel\\gps.txt";
             bool needSub1s = false;
@@ -9380,7 +9284,7 @@ namespace XRDataProcess
 
 
             //获取触发序号、触发时间和里程
-            string fpath = System.IO.Path.Combine(GetGpsSyncFolder(ImgSource), "trigger.txt");
+            string fpath = triggerPath ?? System.IO.Path.Combine(GetGpsSyncFolder(ImgSource), "trigger.txt");
             if (!File.Exists(fpath)) return false;
 
             string[] syntrigstrs = File.ReadAllLines(fpath);
@@ -9390,7 +9294,7 @@ namespace XRDataProcess
             if (LineScanGpsTriggerParser.TryBuildMapping(syntrigstrs, _ProjectInfo._EndDmi,
                 out isLineScan, out lineScanMapping, out lineScanError))
             {
-                File.WriteAllLines(System.IO.Path.Combine(_DataDir.FullName, "GPSTime2Dmi.txt"), lineScanMapping.ToArray());
+                File.WriteAllLines(GpsMatchOutput("GPSTime2Dmi.txt"), lineScanMapping.ToArray());
                 return true;
             }
             if (isLineScan)
@@ -9515,7 +9419,7 @@ namespace XRDataProcess
                 ReportGpsMatchingIssue(string.Format("{0}同步失败：相机触发记录不足，去重后仅 {1} 条（至少需要 3 条）。文件：{2}", ImgSource == "Road" ? "路面相机" : "景观相机", tempStrs.Count, fpath));
                 return false;
             }
-            string gPath = System.IO.Path.Combine(GetGpsSyncFolder(ImgSource), "gps.txt");
+            string gPath = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(fpath), "gps.txt");
             #region 20250709 修复由于同步版60未进位导致的bug
             int addTime = 0;
             if (File.Exists(gPath))
@@ -9875,6 +9779,9 @@ namespace XRDataProcess
                 }
             }
             triglen = syntriglist.Count;
+            if (syntrigstrs.All(line => line.StartsWith("%CDA", StringComparison.Ordinal)) &&
+                TryBuildCumulativeCameraSync(syntriglist, _ProjectInfo._EndDmi))
+                return true;
 
             try
             {
@@ -9963,12 +9870,14 @@ namespace XRDataProcess
                             break;
                         }
                     }
-                    if (tgpsinfoFirst == null)
+                    // XRC 自带时间和里程；同目录 GPS 无有效定位时，仍可用其他文件校验这组同步记录。
+                    bool xrc = syntrigstrs.All(line => line.StartsWith("%XRC", StringComparison.Ordinal));
+                    if (tgpsinfoFirst == null && !xrc)
                     {
                         ReportGpsMatchingIssue((ImgSource == "Road" ? "路面相机" : "景观相机") + "同步失败：GPS 文件中没有可解析的经纬度记录。文件：" + gPath);
                         return false;
                     }
-                    if (gpstrigstrs.Count > 0)
+                    if (gpstrigstrs.Count > 0 && tgpsinfoFirst != null)
                     {
                         //010206833
                         DateTime dt = new DateTime();
@@ -9984,14 +9893,14 @@ namespace XRDataProcess
                             return false;
                         }
                     }
-                    else
+                    else if (gpstrigstrs.Count == 0)
                     {
                         return false;
                     }
 
                 }
 
-                File.WriteAllLines(string.Format("{0}\\GPSTime2Dmi.txt", _DataDir.FullName), gpstrigstrs.ToArray());
+                File.WriteAllLines(GpsMatchOutput("GPSTime2Dmi.txt"), gpstrigstrs.ToArray());
 
             }
             catch
@@ -9999,6 +9908,49 @@ namespace XRDataProcess
                 return false;
             }
 
+            return true;
+        }
+
+        private bool TryBuildCumulativeCameraSync(List<SynTrigInfo> triggers, int endDmi)
+        {
+            // 累计编码器已覆盖整段工程时，触发稀疏或相机帧号归零不会改变里程。
+            if (endDmi <= 0 || triggers.Count < 3 || triggers[0]._trigdmi < 0 || triggers[0]._trigdmi > 2 ||
+                triggers[triggers.Count - 1]._trigdmi < endDmi ||
+                triggers[triggers.Count - 1]._trigdmi - endDmi > Math.Max(20, endDmi * 0.001))
+                return false;
+            var anchors = new List<SynTrigInfo> { triggers[0] };
+            for (int i = 1; i < triggers.Count; i++)
+            {
+                SynTrigInfo previous = anchors[anchors.Count - 1];
+                SynTrigInfo current = triggers[i];
+                if (current._trigdmi <= previous._trigdmi) return false;
+                if (string.CompareOrdinal(current._trigdate + current._trigtime,
+                    previous._trigdate + previous._trigtime) <= 0)
+                {
+                    // 孤立的毫秒归零可用紧邻的有效触发补点。连续或长区间异常仍交回原处理。
+                    if (i == triggers.Count - 1 || triggers[i - 1] != previous) return false;
+                    SynTrigInfo next = triggers[i + 1];
+                    if (next._trigdmi <= current._trigdmi || next._trigdmi - previous._trigdmi > 10 ||
+                        current.GetUtc() < previous.GetUtc().AddSeconds(-1) ||
+                        next.GetUtc() <= previous.GetUtc() || next.GetUtc() > previous.GetUtc().AddSeconds(2))
+                        return false;
+                    continue;
+                }
+                anchors.Add(current);
+            }
+
+            var mapping = new List<string>();
+            int right = 1;
+            for (int dmi = 0; ; dmi = Math.Min(dmi + 2, endDmi))
+            {
+                while (anchors[right]._trigdmi < dmi) right++;
+                mapping.Add(new SynTrigInfo(anchors[right - 1], anchors[right], dmi).ToString());
+                if (dmi == endDmi) break;
+            }
+            File.WriteAllLines(GpsMatchOutput("GPSTime2Dmi.txt"), mapping);
+            int repaired = triggers.Count - anchors.Count;
+            if (repaired > 0)
+                ReportGpsMatchingIssue("已用相邻记录补齐 " + repaired + " 条触发时间异常的同步点。");
             return true;
         }
 
@@ -10071,7 +10023,7 @@ namespace XRDataProcess
             if (gpstrigstrs.Count <= 0)
                 return false;
 
-            File.WriteAllLines(string.Format("{0}\\GPSTime2Dmi.txt", _DataDir.FullName), gpstrigstrs.ToArray());
+            File.WriteAllLines(GpsMatchOutput("GPSTime2Dmi.txt"), gpstrigstrs.ToArray());
             return true;
         }
 
@@ -10191,7 +10143,7 @@ namespace XRDataProcess
                 if (gpstrigstrs.Count <= 5)
                     return false;
 
-                File.WriteAllLines(string.Format("{0}\\GPSTime2Dmi.txt", _DataDir.FullName), gpstrigstrs.ToArray());
+                File.WriteAllLines(GpsMatchOutput("GPSTime2Dmi.txt"), gpstrigstrs.ToArray());
                 return true;
             }
         }
@@ -10203,8 +10155,11 @@ namespace XRDataProcess
         /// UTC时间 经度 纬度 高程 里程 桩号
         /// </summary>
         /// <param name="gpsfile"></param>
-        private bool GetGPSMileMapping(string gps_fname)
+        private bool GetGPSMileMapping(string gps_fname, out double synchronizedLength, out int outsideFixes, out int matchedRows)
         {
+            synchronizedLength = 0;
+            outsideFixes = 0;
+            matchedRows = 0;
             int i = 0, j = 0;
             int hour = 0;
             int minute = 0;
@@ -10267,7 +10222,7 @@ namespace XRDataProcess
             }
             else
             {
-                File.WriteAllLines(string.Format("{0}\\GPSInfo.txt", _DataDir.FullName), GPSInfoStrs.ToArray());
+                File.WriteAllLines(GpsMatchOutput("GPSInfo.txt"), GPSInfoStrs.ToArray());
             }
 
             // 跨天的时候，日期要加1
@@ -10287,7 +10242,7 @@ namespace XRDataProcess
 
             List<string> GPSMileStrList = new List<string>();
             List<MapGPSMile> GPSMileList = new List<MapGPSMile>();
-            string utc_dmi_fname = string.Format("{0}\\GPSTime2Dmi.txt", _DataDir.FullName);
+            string utc_dmi_fname = GpsMatchOutput("GPSTime2Dmi.txt");
             string[] utc_dmi_strs = File.ReadAllLines(utc_dmi_fname);
             int utc_dmi_len = utc_dmi_strs.Length;
             for (i = 0; i < utc_dmi_len; ++i)
@@ -10374,14 +10329,19 @@ namespace XRDataProcess
                 string reason;
                 var plan = GpsEmergencyRecovery.Fit(GPSInfoList, GPSMileList, out reason);
                 _gpsMatchingResult.EmergencyPlan = plan;
-                ReportGpsMatchingIssue("同步时间与 GPS 时间不重合，疑似设备授时异常；请联系售后检查设备模块。");
+                ReportGpsMatchingIssue("同步时间与 GPS 时间不重合，疑似设备授时异常。");
                 if (plan == null) ReportGpsMatchingIssue(reason);
                 else
                 {
                     plan.SourceHashes[gps_fname] = GpsEmergencyPlan.Hash(gps_fname);
                     foreach (var input in _gpsSyncInputs) plan.SourceHashes[input] = GpsEmergencyPlan.Hash(input);
-                    ReportGpsMatchingIssue(string.Format("应急候选：时间偏移 {0:F3} 秒，路程拟合均方根误差 {1:F2} 米，最大误差 {2:F2} 米。须经本批次确认后执行，误差不是最终定位精度。", plan.OffsetSeconds, plan.RmsMeters, plan.MaxMeters));
+                    ReportGpsMatchingIssue(string.Format("时间偏移 {0:F3} 秒，路程拟合均方根误差 {1:F2} 米，最大误差 {2:F2} 米。拟合误差不代表定位精度。", plan.OffsetSeconds, plan.RmsMeters, plan.MaxMeters));
                 }
+                return false;
+            }
+            if (GPSMileList.Count < 2)
+            {
+                ReportGpsMatchingIssue("有效同步记录不足，无法计算轨迹。");
                 return false;
             }
             bool isfind = false;
@@ -10426,7 +10386,12 @@ namespace XRDataProcess
 
             if (GPSMileStrList.Count == GPSMileList.Count)
             {
-                File.WriteAllLines(string.Format("{0}\\GPS2Mile.txt", _DataDir.FullName), GPSMileStrList.ToArray());
+                DateTime firstSync = GPSMileList[0]._gpsinfo._utctime;
+                DateTime lastSync = GPSMileList[GPSMileList.Count - 1]._gpsinfo._utctime;
+                synchronizedLength = CalculateGpsLengthInWindow(GPSInfoList, firstSync, lastSync);
+                outsideFixes = GPSInfoList.Count(point => point._utctime < firstSync || point._utctime > lastSync);
+                File.WriteAllLines(GpsMatchOutput("GPS2Mile.txt"), GPSMileStrList.ToArray());
+                matchedRows = GPSMileStrList.Count;
             }
             else
             {
@@ -10451,7 +10416,8 @@ namespace XRDataProcess
             var result = new GpsMatchingResult { ProjectPath = _DataDir.FullName };
             _gpsMatchingResult = result;
             var savedOutputs = new Dictionary<string, byte[]>();
-            bool snapshotComplete = false;
+            bool publishing = false;
+            string staging = null;
             try
             {
                 foreach (string name in new[] { "GPSTime2Dmi.txt", "GPSInfo.txt", "GPS2Mile.txt", "GenerateGPSMessage.txt", "HighGps2Mile.txt" })
@@ -10459,8 +10425,7 @@ namespace XRDataProcess
                     string path = System.IO.Path.Combine(_DataDir.FullName, name);
                     savedOutputs.Add(path, File.Exists(path) ? File.ReadAllBytes(path) : null);
                 }
-                snapshotComplete = true;
-                if (!_Setting.needSub && !LoadProjInfoData())
+                if (!LoadProjInfoData())
                 {
                     result.AddDetail("工程初始化失败，未执行 GPS 桩号匹配。");
                     return result;
@@ -10470,7 +10435,20 @@ namespace XRDataProcess
                     result.AddDetail("图像桩号映射初始化异常，未执行 GPS 桩号匹配。");
                     return result;
                 }
-                await System.Threading.Tasks.Task.Run(() => MappingGPS2MileCore(result, 0));
+                staging = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "XR-GpsMatch-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(staging);
+                _gpsDiagnosticOutput = staging;
+                await System.Threading.Tasks.Task.Run(() =>
+                {
+                    MappingGPS2MileCore(result);
+                    if (!result.Success) return;
+                    publishing = true;
+                    foreach (string name in GpsDiagnosticRun.OutputNames)
+                        File.Copy(GpsMatchOutput(name), System.IO.Path.Combine(_DataDir.FullName, name), true);
+                    GenerateHighAccuracyGps(result);
+                });
+                if (result.Success && _winmap != null && !_winmap.IsDisposed)
+                    await _winmap.RefreshMatchedTrackAsync();
             }
             catch (Exception ex)
             {
@@ -10480,7 +10458,7 @@ namespace XRDataProcess
             }
             finally
             {
-                if (!result.Success && snapshotComplete)
+                if (!result.Success && publishing)
                 {
                     // 失败结果不得覆盖客户已有 GPS 匹配文件。
                     foreach (var output in savedOutputs)
@@ -10501,6 +10479,13 @@ namespace XRDataProcess
                     }
                 }
                 _gpsMatchingResult = null;
+                _gpsDiagnosticOutput = null;
+                if (staging != null && Directory.Exists(staging))
+                {
+                    try { Directory.Delete(staging, true); }
+                    catch (IOException ex) { result.AddDetail("清理匹配临时目录失败：" + ex.Message); }
+                    catch (UnauthorizedAccessException ex) { result.AddDetail("清理匹配临时目录失败：" + ex.Message); }
+                }
                 if (result.EmergencyPlan != null)
                     result.EmergencyPlan.OriginalOutputs = savedOutputs;
                 this.Cursor = Cursors.Default;
@@ -10508,7 +10493,7 @@ namespace XRDataProcess
             return result;
         }
 
-        private bool TryGpsSync(string kind, GpsMatchingResult result)
+        private bool TryGpsSync(string kind, GpsMatchingResult result, out GpsMatchingRound round, string triggerPath = null)
         {
             string name = kind == "Road" ? "路面相机" : kind == "Street" ? "景观相机" :
                 kind == "Rut0" ? "左侧车辙" : kind == "Rut1" ? "右侧车辙" :
@@ -10518,114 +10503,193 @@ namespace XRDataProcess
                 kind == "Rut0" ? @"camera0\trigger.txt" : kind == "Rut1" ? @"camera1\trigger.txt" :
                 kind == "IRI0" ? @"IRIMTD\DAQ0" : @"IRIMTD\DAQ1";
             string sourcePath = System.IO.Path.Combine(_DataDir.FullName, relativePath);
-            if (kind == "Road" || kind == "Street") sourcePath = System.IO.Path.Combine(GetGpsSyncFolder(kind), "trigger.txt");
-            if (kind.StartsWith("IRI"))
+            if (triggerPath != null) sourcePath = triggerPath;
+            else if (kind == "Road" || kind == "Street") sourcePath = System.IO.Path.Combine(GetGpsSyncFolder(kind), "trigger.txt");
+            round = null;
+            if (kind.StartsWith("IRI") && triggerPath == null)
             {
                 if (!Directory.Exists(sourcePath)) return false;
             }
             else if (!File.Exists(sourcePath)) return false;
-            int detailCount = result.Details.Count;
+            string folder = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(sourcePath));
+            if ((kind == "Road" || kind == "Street") && folder != "SYN") name += " / " + folder;
+            round = new GpsMatchingRound { Source = name, Path = GpsMatchSourcePath(sourcePath) };
+            result.Rounds.Add(round);
+            result.AttemptNotes = round.Notes;
             try
             {
-                bool ok = kind == "Road" || kind == "Street" ? GetRoadGPSTime2Dmi(kind) :
+                bool ok = triggerPath != null || kind == "Road" || kind == "Street" ? GetRoadGPSTime2Dmi(kind, sourcePath) :
                     kind.StartsWith("Rut") ? GetRutGPSTime2Dmi(kind == "Rut0" ? 0 : 1) :
                     GetIRIGPSTime2Dmi(kind == "IRI0" ? 0 : 1);
                 if (ok)
                 {
                     result.SyncSource = name;
-                    _gpsSyncInputs = kind.StartsWith("IRI") ? Directory.GetFiles(sourcePath, "*.daq").ToList() : new List<string> { sourcePath };
+                    _gpsSyncInputs = kind.StartsWith("IRI") && triggerPath == null ? Directory.GetFiles(sourcePath, "*.daq").ToList() : new List<string> { sourcePath };
+                    round.SyncReady = true;
                     return true;
                 }
-                if (detailCount == result.Details.Count)
-                    result.AddDetail(name + "同步失败：有效触发记录不足或数据格式异常（" + relativePath + "）。");
+                if (round.Notes.Count == 0)
+                    result.AddDetail("有效触发记录不足或数据格式异常。");
             }
             catch (Exception ex)
             {
-                result.AddDetail(name + "同步文件解析失败：" + relativePath + "；" + ex.Message);
+                result.AddDetail("同步记录解析失败：" + ex.Message);
             }
+            finally { result.AttemptNotes = null; }
             return false;
         }
 
-        private void MappingGPS2MileCore(GpsMatchingResult result, int retry)
+        private string GpsMatchSourcePath(string path)
+        {
+            string prefix = _DataDir.FullName + System.IO.Path.DirectorySeparatorChar;
+            return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? path.Substring(prefix.Length) : path;
+        }
+
+        private void MappingGPS2MileCore(GpsMatchingResult result, GpsDiagnosticSource source = null, string gpsOverride = null)
         {
             string[] syncKinds = _Setting.ParmStyle == StandardParmType.CityRoad || _Setting.ParmStyle == StandardParmType.CityRoadShanghai ?
                 new[] { "Road", "Rut0", "Rut1", "IRI0", "IRI1", "Street" } :
                 new[] { "Rut0", "Rut1", "Road", "IRI0", "IRI1", "Street" };
-            string selectedKind = null;
-            foreach (string kind in syncKinds)
+            string[] gpsPaths = gpsOverride != null ? new[] { gpsOverride } : new[]
             {
-                if (TryGpsSync(kind, result)) { selectedKind = kind; break; }
-            }
-            if (selectedKind == null)
+                @"GPSModel\gps.txt", "gps.dat", @"RoadImg\SYN\gps.txt", @"RoadImg\SYN_ERROR\gps.txt",
+                @"StreetImg\SYN\gps.txt", @"StreetImg\SYN_ERROR\gps.txt",
+                @"IRIMTD\SYN0\gps.txt", @"IRIMTD\SYN1\gps.txt", @"camera0\gps.txt", @"camera1\gps.txt"
+            };
+            gpsPaths = gpsPaths.Select(path => System.IO.Path.Combine(_DataDir.FullName, path))
+                .Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (gpsPaths.Length == 0)
             {
-                result.AddDetail("没有可用的时间—里程同步来源，无法生成 GPS 桩号映射。请补齐触发记录与 GPS 数据后重试。");
+                result.AddDetail("缺少 GPS 数据文件，请补齐采集数据后重试。");
                 return;
             }
 
-            string[] gpsPaths = { @"GPSModel\gps.txt", "gps.dat",
-                System.IO.Path.Combine(GetGpsSyncFolder("Road"), "gps.txt"), System.IO.Path.Combine(GetGpsSyncFolder("Street"), "gps.txt"),
-                @"IRIMTD\SYN0\gps.txt", @"IRIMTD\SYN1\gps.txt", @"camera0\gps.txt", @"camera1\gps.txt" };
-            bool anyGpsFile = false;
-            bool matched = false;
-            foreach (string relative in gpsPaths)
+            GpsEmergencyPlan emergency = null;
+            string emergencySync = null, emergencyGps = null;
+            List<string> emergencyInputs = null;
+            GpsMatchingAttempt emergencyAttempt = null;
+            bool anySync = false;
+            bool timeMismatch = false;
+            foreach (string kind in source == null ? syncKinds : new[] { source.SyncKind })
             {
-                string gpsFile = System.IO.Path.Combine(_DataDir.FullName, relative);
-                if (!File.Exists(gpsFile)) continue;
-                anyGpsFile = true;
-                try
+                string[] triggerPaths = source != null ? new[] { source.TriggerPath }
+                    : kind == "Road" || kind == "Street"
+                        ? new[] { "SYN", "SYN_ERROR" }.Select(folder =>
+                            System.IO.Path.Combine(_DataDir.FullName, kind + "Img", folder, "trigger.txt")).ToArray()
+                        : new string[] { null };
+                foreach (string triggerPath in triggerPaths)
                 {
-                    if (!GetGPSMileMapping(gpsFile))
+                    if (!TryGpsSync(kind, result, out var round, triggerPath)) continue;
+                    anySync = true;
+                    foreach (string gpsFile in gpsPaths)
                     {
-                        if (result.TimeMismatchDetected) { result.GpsSource = relative; return; }
-                        continue;
+                        result.TimeMismatchDetected = false;
+                        result.EmergencyPlan = null;
+                        result.GpsSource = GpsMatchSourcePath(gpsFile);
+                        var attempt = new GpsMatchingAttempt { Source = result.GpsSource };
+                        round.Attempts.Add(attempt);
+                        File.Delete(GpsMatchOutput("GPSInfo.txt"));
+                        File.Delete(GpsMatchOutput("GPS2Mile.txt"));
+                        bool matched;
+                        result.AttemptNotes = attempt.Notes;
+                        try { matched = TryMatchGpsCandidate(result, gpsFile); }
+                        finally { result.AttemptNotes = null; }
+                        if (matched)
+                        {
+                            result.SelectedAttempt = attempt;
+                            foreach (string note in round.Notes.Concat(attempt.Notes)) result.AddDetail(note);
+                            return;
+                        }
+                        attempt.HasEmergencyCandidate = result.EmergencyPlan != null;
+                        timeMismatch |= result.TimeMismatchDetected;
+                        if (emergency == null && result.EmergencyPlan != null)
+                        {
+                            emergency = result.EmergencyPlan;
+                            emergencySync = result.SyncSource;
+                            emergencyGps = result.GpsSource;
+                            emergencyInputs = _gpsSyncInputs;
+                            emergencyAttempt = attempt;
+                        }
                     }
-                    result.GpsSource = relative;
-                    matched = true;
-                    break;
                 }
-                catch (Exception ex)
-                {
-                    result.AddDetail("GPS 文件解析失败：" + relative + "；" + ex.Message);
-                }
-            }
-            if (!matched)
-            {
-                result.AddDetail(anyGpsFile ? "现有 GPS 文件均未能完成匹配，请按上述原因检查定位数据和同步时间。" :
-                    "缺少 GPS 数据文件，请补齐采集数据后重试。");
-                return;
             }
 
-            double rawLength = calGpsLength(System.IO.Path.Combine(_DataDir.FullName, "GPSInfo.txt"));
-            double mappedLength = calGpsLength(System.IO.Path.Combine(_DataDir.FullName, "GPS2Mile.txt"));
-            if (rawLength == 0 || mappedLength == 0)
+            result.EmergencyPlan = emergency;
+            result.TimeMismatchDetected = timeMismatch;
+            if (emergency != null)
             {
-                result.AddDetail("GPS 轨迹长度为零，无法确认匹配结果；请检查定位是否持续不变或记录不足。");
+                result.SyncSource = emergencySync;
+                result.GpsSource = emergencyGps;
+                _gpsSyncInputs = emergencyInputs;
+                result.SelectedAttempt = emergencyAttempt;
                 return;
+            }
+            result.AddDetail(anySync ? "所有可用同步与 GPS 来源组合均未通过匹配，请查看详情。"
+                : "没有可用的时间—里程同步来源，请检查触发记录。");
+        }
+
+        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile)
+        {
+            double rawLength;
+            int outsideFixes, matchedRows;
+            try
+            {
+                if (!GetGPSMileMapping(gpsFile, out rawLength, out outsideFixes, out matchedRows))
+                {
+                    if (result.AttemptNotes.Count == 0) result.AddDetail("无法完成时间与里程匹配。");
+                    return false;
+                }
+            }
+            catch (Exception ex)
+            {
+                result.AddDetail("GPS 文件处理失败：" + ex.Message);
+                return false;
+            }
+            double mappedLength = calGpsLength(GpsMatchOutput("GPS2Mile.txt"));
+            if (double.IsNaN(rawLength) || double.IsInfinity(rawLength) ||
+                double.IsNaN(mappedLength) || double.IsInfinity(mappedLength) || rawLength == 0 || mappedLength == 0)
+            {
+                result.AddDetail("GPS 轨迹长度无效。");
+                return false;
             }
             double error = Math.Round((mappedLength - rawLength) / rawLength * 100, 2);
-            string lengthMessage = string.Format("同步来源：{0}；GPS 来源：{1}；原始轨迹 {2} 米，匹配后轨迹 {3} 米，差异 {4}%。",
-                result.SyncSource, result.GpsSource, rawLength, mappedLength, error);
+            string lengthCheck = string.Format("同步范围内原始轨迹 {0:F2} 米，匹配轨迹 {1:F2} 米，差异 {2:F2}%。", rawLength, mappedLength, error);
+            string lengthMessage = string.Format("同步来源：{0}；GPS 来源：{1}；{2}", result.SyncSource, result.GpsSource, lengthCheck);
+            string outsideMessage = outsideFixes == 0 ? null
+                : string.Format("长度校验已排除同步范围外的 {0} 条 GPS 定位记录。", outsideFixes);
+            if (outsideMessage != null) lengthMessage += outsideMessage;
             if (mappedLength < rawLength * 0.90 || mappedLength > rawLength * 1.10)
             {
-                result.AddDetail("轨迹长度检查未通过（允许差异 ±10%）：" + lengthMessage);
-                // 保留现有来源回退规则，但限定重试次数，防止重命名失败时无限递归。
-                if ((selectedKind == "Road" || selectedKind == "Street") && retry < 2)
-                {
-                    string folder = System.IO.Path.Combine(_DataDir.FullName, selectedKind + @"Img\SYN");
-                    string errorFolder = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(folder), "SYN_ERROR");
-                    if (Directory.Exists(errorFolder))
-                    {
-                        result.AddDetail("自动切换同步来源失败：SYN_ERROR 目录已存在，请检查 " + errorFolder);
-                        return;
-                    }
-                    Directory.Move(folder, errorFolder);
-                    result.AddDetail("已按原有规则将异常同步目录移至 " + errorFolder + "，重新尝试其他来源。");
-                    MappingGPS2MileCore(result, retry + 1);
-                }
-                return;
+                result.AddDetail("轨迹长度检查未通过（允许差异 ±10%）：" + lengthCheck);
+                return false;
             }
-            File.WriteAllLines(System.IO.Path.Combine(_DataDir.FullName, "GenerateGPSMessage.txt"), new[] { lengthMessage });
+            File.WriteAllLines(GpsMatchOutput("GenerateGPSMessage.txt"), new[] { lengthMessage });
+            result.LengthCheck = lengthCheck;
+            result.LengthScope = outsideMessage;
+            result.MatchedRows = matchedRows;
             result.Success = true;
+            return true;
+        }
+
+        private static double CalculateGpsLengthInWindow(IList<GPSInfo> fixes, DateTime firstSync, DateTime lastSync)
+        {
+            double length = 0;
+            for (int index = 1; index < fixes.Count; index++)
+            {
+                GPSInfo previous = fixes[index - 1];
+                GPSInfo next = fixes[index];
+                DateTime begin = previous._utctime > firstSync ? previous._utctime : firstSync;
+                DateTime end = next._utctime < lastSync ? next._utctime : lastSync;
+                if (begin >= end) continue;
+                GPSInfo first = begin == previous._utctime ? previous : new GPSInfo(previous, next, begin);
+                GPSInfo last = end == next._utctime ? next : new GPSInfo(previous, next, end);
+                length += CalculateHaversineDistance(first._latitude, first._longitude, last._latitude, last._longitude);
+            }
+            return Math.Round(length, 2);
+        }
+
+        private void GenerateHighAccuracyGps(GpsMatchingResult result)
+        {
             if (File.Exists(System.IO.Path.Combine(_DataDir.FullName, @"GPSModel\gps.txt")))
             {
                 try
@@ -10723,7 +10787,7 @@ namespace XRDataProcess
         }
 
         // 使用Haversine公式计算两点间距离（单位：米）
-        private static double CalculateHaversineDistance(double lat1, double lon1, double lat2, double lon2)
+        internal static double CalculateHaversineDistance(double lat1, double lon1, double lat2, double lon2)
         {
             const double R = 6371000; // 地球平均半径（米）
             var dLat = (lat2 - lat1) * Math.PI / 180;
@@ -10899,6 +10963,7 @@ namespace XRDataProcess
             fnames.Add(@"\IRIMTD\DAQ0\IRI_10m.txt");
             fnames.Add(@"\IRIMTD\DAQ0\Speed_10m.txt");
             fnames.Add(@"\IRIMTD\DAQ0\Setting.ini");
+            fnames.Add(@"\IRIMTD\DAQ0\Coeff.dat");
             fnames.Add(@"\IRIMTD\DAQ0\IRI_100.txt");
             fnames.Add(@"\IRIMTD\DAQ0\PavementBump.txt");
             fnames.Add(@"\IRIMTD\DAQ0\ReSample250.txt");
@@ -10908,6 +10973,7 @@ namespace XRDataProcess
             fnames.Add(@"\IRIMTD\DAQ1\IRI_10m.txt");
             fnames.Add(@"\IRIMTD\DAQ1\Speed_10m.txt");
             fnames.Add(@"\IRIMTD\DAQ1\Setting.ini");
+            fnames.Add(@"\IRIMTD\DAQ1\Coeff.dat");
             fnames.Add(@"\IRIMTD\DAQ1\IRI_100.txt");
             fnames.Add(@"\IRIMTD\DAQ1\PavementBump.txt");
             fnames.Add(@"\IRIMTD\DAQ1\ReSample250.txt");
@@ -11173,46 +11239,36 @@ namespace XRDataProcess
                 string msg = string.Format("缺少工程配置文件：{0}\\Setting.ini\n请从其他同配置工程拷贝同名文件到以上路径", _DataDir.FullName);
                 WriteCheckRes(msg, ref errorProjectInfo);
             }
-            //else
-            //{
-            //    IniFiles iniset = new IniFiles(_DataDir.FullName + "\\Setting.ini");
-            //    iniset.WriteBool("工作模式", "SIRIMTD", true);
-            //    iniset.WriteBool("工作模式", "DIRIMTD", false);
-            //    iniset.WriteBool("工作模式", "MMTD", false);
-            //}
-            //检查车辙数据的完整性
-            if (_ProjectInfo._IsRut)
+            string iriRoot = System.IO.Path.Combine(_DataDir.FullName, "IRIMTD");
+            string rutRoot = System.IO.Path.Combine(_DataDir.FullName, "Rut");
+            bool hasTexture = Directory.Exists(iriRoot) &&
+                Directory.EnumerateDirectories(iriRoot, "Laser*").Any();
+            foreach (string issue in new[]
             {
-                CheckRutData(_DataDir.FullName, 0, ref errorProjectInfo);
-                if (_ProjectInfo._RutMode == 1)
-                {
-                    CheckRutData(_DataDir.FullName, 1, ref errorProjectInfo);
-                }
+                GlobalExcel.MeasurementConfigurationIssue(iriRoot, "DAQ", _ProjectInfo._IsIRIMTD, _ProjectInfo._IsDIRIMTD, "平整度"),
+                hasTexture ? GlobalExcel.MeasurementConfigurationIssue(iriRoot, "Laser", _ProjectInfo._IsIRIMTD, _ProjectInfo._IsDIRIMTD, "纹理") : null,
+                GlobalExcel.MeasurementConfigurationIssue(rutRoot, "camera", _ProjectInfo._IsRut, _ProjectInfo._RutMode == 1, "车辙")
+            })
+            {
+                if (issue != null) WriteCheckRes(issue, ref errorProjectInfo);
             }
 
-            //检查平整度构造深度数据的完整性
+            if (_ProjectInfo._IsRut)
+            {
+                foreach (int side in GlobalExcel.MeasurementSides(rutRoot, "camera", _ProjectInfo._RutMode == 1))
+                    CheckRutData(_DataDir.FullName, side, ref errorProjectInfo);
+            }
+
             if (_ProjectInfo._IsIRIMTD && !_Setting.isGDIriCalculate)
             {
-                if (!Directory.Exists(_DataDir.FullName + "\\IRIMTD"))
-                {
-                    string msg = string.Format("缺少平整度构造深度文件夹：{0}\\IRIMTD", _DataDir.FullName);
-                    WriteCheckRes(msg, ref errorProjectInfo);
-                }
-                else
-                {
-                    CheckIRIData(_DataDir.FullName, 0, ref errorProjectInfo);
-                    CheckMTDData(_DataDir.FullName, 0, ref errorProjectInfo);
+                foreach (int side in GlobalExcel.MeasurementSides(iriRoot, "DAQ", _ProjectInfo._IsDIRIMTD))
+                    CheckIRIData(_DataDir.FullName, side, ref errorProjectInfo);
 
-                    if (_ProjectInfo._IsDIRIMTD)
-                    {
-                        CheckIRIData(_DataDir.FullName, 1, ref errorProjectInfo);
-                        CheckMTDData(_DataDir.FullName, 1, ref errorProjectInfo);
-
-                        if (_ProjectInfo._IsMMTD)
-                        {
-                            CheckMTDData(_DataDir.FullName, 2, ref errorProjectInfo);
-                        }
-                    }
+                if (hasTexture)
+                {
+                    foreach (int side in GlobalExcel.MeasurementSides(iriRoot, "Laser", _ProjectInfo._IsDIRIMTD))
+                        CheckMTDData(_DataDir.FullName, side, ref errorProjectInfo);
+                    if (_ProjectInfo._IsMMTD) CheckMTDData(_DataDir.FullName, 2, ref errorProjectInfo);
                 }
             }
 
@@ -11671,8 +11727,8 @@ namespace XRDataProcess
             {
                 double x = (insertdmi - STrig._trigdmi) * 1.0 / (ETrig._trigdmi - STrig._trigdmi);
 
-                DateTime sdate = DateTime.ParseExact(STrig._trigdate + STrig._trigtime, "yyyyMMddHHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
-                DateTime edate = DateTime.ParseExact(ETrig._trigdate + ETrig._trigtime, "yyyyMMddHHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
+                DateTime sdate = STrig.GetUtc();
+                DateTime edate = ETrig.GetUtc();
 
                 System.TimeSpan pdate = edate - sdate;
                 double pdatemsecond = pdate.TotalMilliseconds * x;
@@ -11689,6 +11745,9 @@ namespace XRDataProcess
             }
 
         }
+
+        internal DateTime GetUtc() => DateTime.ParseExact(_trigdate + _trigtime, "yyyyMMddHHmmssfff",
+            System.Globalization.CultureInfo.InvariantCulture);
 
         public override string ToString()
         {

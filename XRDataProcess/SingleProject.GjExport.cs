@@ -23,15 +23,9 @@ namespace XRDataProcess
         // 每个成果独立初始化，不能让未勾选的数据成为其他成果的前置条件。
         internal void ExportSelectedGj(string outputRoot, string name, HashSet<string> selection)
         {
-            ExportSelectedGjWithSegmentation(outputRoot, name, selection, false);
-        }
-
-        internal void ExportSelectedGjWithSegmentation(string outputRoot, string name, HashSet<string> selection, bool useAssets)
-        {
-            using (AssetLedgerService.SegmentationScope(useAssets))
+            // 国检转换固定使用规范区间，不继承报表的资产分段设置。
+            using (AssetLedgerService.SegmentationScope(false))
             {
-                // 本次显式选择，不继承 Excel 报表设置；原始断面仍保留其采样间距。
-                if (useAssets) AssetLedgerService.Rows(_ProjectInfo);
                 ExportSelectedGjCore(outputRoot, name, selection);
             }
         }
@@ -73,7 +67,7 @@ namespace XRDataProcess
             {
                 init = (i, d, a, r, b, m) => MyExcelDegreeSmall2018.InitProData(_DataDir, _ProjectInfo, i, d, a, false, r, b, a || b, m);
                 initRaw = (i, height) => MyExcelDegreeSmall2018.InitProDataD(_DataDir, _ProjectInfo, i, false, false, false, false, height, true);
-                writers["DR"] = (p, info, dir, n) => MyExcelDegreeSmall2018.Convent_Damage2023(p, info, dir, 10, n);
+                writers["DR"] = MyExcelDegreeSmall2018.Convent_DamageStandard;
                 writers["LBIFile"] = MyExcelDegreeSmall2018.Convent_Lbi2023;
                 writers["IRI"] = MyExcelDegreeSmall2018.Convent_Iri2023;
                 writers["RD"] = MyExcelDegreeSmall2018.Convent_Rut_Standard;
@@ -150,6 +144,7 @@ namespace XRDataProcess
                     bool gd = rural && key == "RIFile" && _Setting.isGDIriCalculate;
                     if (gd && !File.Exists(Path.Combine(_DataDir.FullName, "IRIMTD", "DAQ0", "acc1mmDatas.txt")))
                         throw new FileNotFoundException("RIFile：缺失惯导原始数据 acc1mmDatas.txt。");
+                    ValidateGjMeasurementInputs(key, gd);
                     bool ready = gd || (key == "RIFile" || key == "RDFile"
                         ? initRaw(key == "RDFile" ? 0.1 : henan ? 1.0 : _Setting.IRIAlgorithmInterval, key == "RIFile")
                         : init(national && key == "LBIFile" ? 5 : 10, key == "DR", key == "IRI", key == "RD", key == "PB", key == "MPD"));
@@ -170,6 +165,105 @@ namespace XRDataProcess
                 _Setting.ExcelType = oldExcel;
                 _Setting.OutRut = oldRut;
             }
+        }
+
+        internal void ValidateStagedGjMeasurementFiles(string stage)
+        {
+            foreach (string file in Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories))
+            {
+                string folder = Path.GetFileName(Path.GetDirectoryName(file));
+                if ((folder != "IRI" && folder != "RIFile") ||
+                    !(Path.GetExtension(file).Equals(".txt", StringComparison.OrdinalIgnoreCase) ||
+                      Path.GetExtension(file).Equals(".csv", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                // 侧别校验只用于明确包含左右列的文本模板。
+                string header = File.ReadLines(file).FirstOrDefault();
+                if (header != null && header.Contains("\uFFFD"))
+                    header = File.ReadLines(file, System.Text.Encoding.Default).FirstOrDefault();
+                if (header == null || !header.Contains("左") || !header.Contains("右")) continue;
+                bool permitsZeroPlaceholder = _Setting.gjStandardNew != hnEnumTools.CityModelItem.公路路面技术状况自动化检测规程;
+                ValidateGjMeasurementColumns(new[] { file }, permitsZeroPlaceholder);
+            }
+        }
+
+        private void ValidateGjMeasurementInputs(string output, bool gd)
+        {
+            string root = Path.Combine(_DataDir.FullName, "IRIMTD");
+            if (output == "IRI" || output == "PB" || (output == "RIFile" && !gd))
+            {
+                string issue = GlobalExcel.MeasurementConfigurationIssue(root, "DAQ", true, _ProjectInfo._IsDIRIMTD, "平整度");
+                if (issue != null) throw new InvalidOperationException(issue);
+                foreach (int side in GlobalExcel.MeasurementSides(root, "DAQ", _ProjectInfo._IsDIRIMTD))
+                {
+                    string channel = Path.Combine(root, "DAQ" + side);
+                    RequireGjMeasurementFile(output, Path.Combine(channel, "Speed_10m.txt"));
+                    RequireGjMeasurementFile(output, Path.Combine(channel, output == "IRI" ? "IRI_10m.txt" : "Resample.txt"));
+                }
+            }
+            if (output == "MPD")
+            {
+                foreach (int side in GlobalExcel.MeasurementSides(root, "Laser", _ProjectInfo._IsDIRIMTD))
+                    RequireGjMeasurementFile(output, Path.Combine(root, "Laser" + side, "MPD_10m.txt"));
+            }
+            if (output == "RDFile")
+            {
+                string rutRoot = Path.Combine(_DataDir.FullName, "RUT");
+                foreach (int side in GlobalExcel.MeasurementSides(rutRoot, "camera", _ProjectInfo._RutMode == 1))
+                {
+                    string processed = Path.Combine(rutRoot, "camera" + side, "data");
+                    string camera = Path.Combine(_DataDir.FullName, "camera" + side);
+                    RequireGjMeasurementFile(output, Path.Combine(camera, "rutcfg.ini"));
+                    if (!Directory.Exists(processed) || !Directory.EnumerateFiles(processed, "*.dtw").Any() ||
+                        !Directory.Exists(Path.Combine(camera, "data")) ||
+                        !Directory.EnumerateFiles(Path.Combine(camera, "data"), "*.dat").Any())
+                        throw new InvalidOperationException("RDFile：缺少车辙断面数据 " + processed);
+                }
+                foreach (int side in GlobalExcel.MeasurementSides(root, "DAQ", _ProjectInfo._IsDIRIMTD))
+                    RequireGjMeasurementFile(output, Path.Combine(root, "DAQ" + side, "Speed_10m.txt"));
+            }
+            if (output == "RD")
+            {
+                string rutRoot = Path.Combine(_DataDir.FullName, "Rut");
+                foreach (int side in GlobalExcel.MeasurementSides(rutRoot, "camera", _ProjectInfo._RutMode == 1))
+                    RequireGjMeasurementFile(output, Path.Combine(rutRoot, "camera" + side, "orirut.txt"));
+            }
+        }
+
+        private static void RequireGjMeasurementFile(string output, string path)
+        {
+            if (!GlobalExcel.HasMeasurementFile(path))
+                throw new InvalidOperationException(output + "：缺少有效数据文件 " + path);
+        }
+
+        private void ValidateGjMeasurementColumns(IEnumerable<string> files, bool permitsZeroPlaceholder)
+        {
+            bool rightOnly = GlobalExcel.PrimaryIriSide(_ProjectInfo, _DataDir.FullName) == 1;
+            bool hasRight = rightOnly || _ProjectInfo._IsDIRIMTD;
+            foreach (string file in files)
+            {
+                int line = 1;
+                foreach (string row in File.ReadLines(file).Skip(1))
+                {
+                    line++;
+                    string[] fields = row.Split(',');
+                    bool zeroPlaceholder = permitsZeroPlaceholder && !hasRight &&
+                        fields.Length >= 3 && double.TryParse(fields[2], out double value) && value == 0;
+                    if (fields.Length < 3 || !IsGjMeasurementValue(fields[1], !rightOnly) ||
+                        (!zeroPlaceholder && !IsGjMeasurementValue(fields[2], hasRight)))
+                    {
+                        throw new InvalidOperationException(string.Format("{0}：第 {1} 行的侧别与工程通道不一致。", Path.GetFileName(file), line));
+                    }
+                }
+                if (line == 1)
+                    throw new InvalidOperationException(Path.GetFileName(file) + "：缺少数据行。");
+            }
+        }
+
+        private static bool IsGjMeasurementValue(string text, bool expected)
+        {
+            if (!expected) return string.IsNullOrWhiteSpace(text);
+            return double.TryParse(text, out double value) && !double.IsNaN(value) && !double.IsInfinity(value);
         }
     }
 }

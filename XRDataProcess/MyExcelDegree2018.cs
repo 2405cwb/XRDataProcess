@@ -363,6 +363,9 @@ namespace XRDataProcess
         public static bool InitProDataD(DirectoryInfo prjdir, ProjectInfo prjinfo, double disval,
        bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsPBI, bool IsSpeed, bool IsMeanMPD = false)
         {
+            // 每个工程独立加载纵断面，避免沿用上一个工程的高程。
+            _LiriHVal = null;
+            _RiriHVal = null;
             _SpeedVal = null;
 
             bool IRIRes = true, RutRes = true, MTDRes = true, PBIRes = true, GPSRes = true, MaxRutRes = true, MPDRes = true;
@@ -15406,6 +15409,12 @@ namespace XRDataProcess
             }
         }
 
+        internal static string StandardDrFileName(string fileName, double startMile, double endMile, ProjectInfo project)
+        {
+            return string.Format("{0}-DR-{1:f3}-{2:f3}-{3}{4}.txt",
+                fileName, startMile, endMile, project._DataDate, project._DataTime);
+        }
+
         public static void Convent_DamageStandard(string path, ProjectInfo prjinfo, DirectoryInfo prjdir, int disval, string fileName)
         {
             string[] roadTypeSplit = File.ReadAllLines(prjdir.FullName + "\\RoadTypeInfo.txt");
@@ -15415,28 +15424,10 @@ namespace XRDataProcess
                 double startMileD = double.Parse(roadTypeInfo.Split('-').FirstOrDefault());
                 double endMileStrD = double.Parse(roadTypeInfo.Split('k').FirstOrDefault().Split('-').LastOrDefault());
                 int i = 0;
-                string tableNamePart = "";
-                if (roadTypeInfo.Contains("沥青"))
-                {
-                    tableNamePart = "标准沥青";
-                    i = 0;
-                }
-                else if (roadTypeInfo.Contains("水泥"))
-                {
-                    tableNamePart = "标准水泥";
+                if (roadTypeInfo.Contains("水泥") && !roadTypeInfo.Contains("沥青"))
                     i = 1;
-                } 
-                //拼接文件名称
-                string startMile = startMileD.ToString("f3");
-                string endMile = endMileStrD.ToString("f3");
-                //string time = prjinfo._DataDate + prjinfo._DataTime;
 
-                string tempName;
-                string time = prjinfo._DataDate + prjinfo._DataTime;
-                // 文件命名无需tableNamePart？？？
-                tempName = string.Format("{0}-DR-{1}-{2}-{3}", fileName, startMile, endMile, time);
-              
-                string Destxls = string.Format(@"{0}\{1}.txt", path, tempName);
+                string Destxls = Path.Combine(path, StandardDrFileName(fileName, startMileD, endMileStrD, prjinfo));
                 WriteDis_Damage2Xls_standard(Destxls, prjinfo, prjdir, _RoadPart, _RoadDisList, i, startMileD, endMileStrD);
             }
         }
@@ -17329,6 +17320,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             int len = roadpart10.Count - 1;
             List<string> datas = new List<string>();
             datas.Add(GJTitles.IriTitle);
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
                 int smile = roadpart10[i].mile;
@@ -17341,7 +17333,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 }
                 else
                 {//单平整度
-                    line = string.Join(",", GJNumberFormat.StandardMileage(smile * 0.001, 2), LIRIMeanVal[i].ToString("f2"), "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
+                    line = string.Join(",", GJNumberFormat.StandardMileage(smile * 0.001, 2), rightOnly ? "" : LIRIMeanVal[i].ToString("f2"), rightOnly ? LIRIMeanVal[i].ToString("f2") : "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
                 }
                 datas.Add(line);
             }
@@ -17353,6 +17345,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             int len = roadpart10.Count - 1;
             List<string> datas = new List<string>();
             datas.Add(GJTitles.IriTitle);
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
                 int smile = roadpart10[i].mile;
@@ -17365,7 +17358,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 }
                 else
                 {//单平整度
-                    line = string.Join(",", (smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), "0.00", LIRIMeanVal[i].ToString("f2"));
+                    line = string.Join(",", (smile * 0.001).ToString("f3"), rightOnly ? "" : LIRIMeanVal[i].ToString("f2"), rightOnly ? LIRIMeanVal[i].ToString("f2") : "", LIRIMeanVal[i].ToString("f2"));
                 }
                 datas.Add(line);
             }
@@ -17451,6 +17444,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             int len = roadpart10.Count - 1;
             List<string> datas = new List<string>();
             datas.Add(GJTitles.IriTitle);
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
 
@@ -17464,7 +17458,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 }
                 else
                 {
-                    line = string.Join(",",( smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), "0.00", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
+                    line = string.Join(",",( smile * 0.001).ToString("f3"), rightOnly ? "" : LIRIMeanVal[i].ToString("f2"), rightOnly ? LIRIMeanVal[i].ToString("f2") : "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
                 }
                 datas.Add(line);
             }
@@ -17494,6 +17488,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             datas.Add(GJTitles.RIFileJgTitle);
             bool hasRdlta = rDeltaHVal != null ? true : false;
 
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
 
@@ -17504,9 +17499,14 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 if (lDeltaHVal != null)
                 {
                     line += ",";
-                    line += GJNumberFormat.StandardHeight(lDeltaHVal[i]);
+                    line += rightOnly ? "" : GJNumberFormat.StandardHeight(lDeltaHVal[i]);
 
-                    if (hasRdlta && rDeltaHVal.Length > i)
+                    if (rightOnly)
+                    {
+                        line += ",";
+                        line += GJNumberFormat.StandardHeight(lDeltaHVal[i]);
+                    }
+                    else if (hasRdlta && rDeltaHVal.Length > i)
                     {
                         line += ",";
                         line += GJNumberFormat.StandardHeight(rDeltaHVal[i]);
@@ -17759,6 +17759,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, double[] 
                 return;
             }
 
+            int primary = GlobalExcel.PrimaryMeasurementSide(Path.Combine(prjdir.FullName, "IRIMTD"), "Laser", prjinfo._IsDIRIMTD);
             int len = _RoadPart.Count - 1;
             for (int i = 0; i < len; i++)
             {
@@ -17767,7 +17768,9 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, double[] 
                 double smile = _RoadPart[i].mile;
                 //double emile = RoadPart10M[i + 1].mile;
                 string s1 = GJNumberFormat.StandardMileage(smile * 0.001);
-                line = string.Join(",", s1, _LMTDMeanVal[i].ToString("f2"), _CMTDMeanVal[i].ToString("f2"), _RMTDMeanVal[i].ToString("f2"));
+                line = string.Join(",", s1, primary == 0 ? _LMPDMeanVal[i].ToString("f2") : "",
+                    prjinfo._IsMMTD ? _CMPDMeanVal[i].ToString("f2") : "",
+                    primary == 1 ? _LMPDMeanVal[i].ToString("f2") : (prjinfo._IsDIRIMTD ? _RMPDMeanVal[i].ToString("f2") : ""));
                 datas.Add(line);
             }
             File.WriteAllLines(Destxls, datas);
@@ -18045,10 +18048,11 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                 string[] dat = { string.Format("{0}\\camera0\\data", path.FullName), string.Format("{0}\\camera1\\data", path.FullName) };
                 string[] process = { string.Format("{0}\\RUT\\camera0\\data", path.FullName), string.Format("{0}\\RUT\\camera1\\data", path.FullName) };
                 string[] cfg = { string.Format("{0}\\camera0\\rutcfg.ini", path.FullName), string.Format("{0}\\camera1\\rutcfg.ini", path.FullName) };
-                short hpix = short.Parse(IniFileOpr.ReadIniData("camera", "hpixel", "2048", cfg[0]));
-                for (int i = 0; i < cameracnt; i++)
+                int firstCamera = GlobalExcel.PrimaryMeasurementSide(Path.Combine(path.FullName, "RUT"), "camera", cameracnt == 2);
+                for (int i = firstCamera; i < firstCamera + cameracnt; i++)
                 {
 
+                    short hpix = short.Parse(IniFileOpr.ReadIniData("camera", "hpixel", "2048", cfg[i]));
                     IniFiles rutcfg = new IniFiles(cfg[i]);
                     int m, n, temp, j = 0;
                     float[] objlas = new float[hpix];
@@ -18355,6 +18359,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
             int len = (int)Math.Abs((eMile - sMile) * 1000); // 转换为毫米数
 
             // 创建数组存储三个侧面的数据（如果len很大，可进一步优化为流式计算，但当前假设可接受）
+            bool[] hasData = new bool[3];
             double[][] values = new double[3][];
             for (int side = 0; side < 3; side++)
             {
@@ -18384,6 +18389,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                     // 线性插值：从2mm间隔转换为1mm间隔
                     if (sourceValues.Count > 0)
                     {
+                        hasData[side] = true;
                         // 计算插值后的数据点数量
                         int interpolatedCount = (sourceValues.Count - 1) * 2 + 1;
                         int pointsToCopy = Math.Min(interpolatedCount, len);
@@ -18454,7 +18460,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M, int[][] P
                     double middleValue = i < values[2].Length ? values[2][i] : 0;
                     double rightValue = i < values[1].Length ? values[1][i] : 0;
 
-                    string line = $"{currentMile.ToString("f6")},{leftValue.ToString("f2")},{middleValue.ToString("f2")},{rightValue.ToString("f2")}";
+                    string line = $"{currentMile.ToString("f6")},{(hasData[0] ? leftValue.ToString("f2") : "")},{(hasData[2] ? middleValue.ToString("f2") : "")},{(hasData[1] ? rightValue.ToString("f2") : "")}";
                     sw.WriteLine(line);
                     if (prjinfo._Direction == 1)
                     {

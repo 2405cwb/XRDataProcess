@@ -1,6 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="12.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <Import Project="..\packages\SixLabors.ImageSharp.3.1.11\build\SixLabors.ImageSharp.props" Condition="Exists('..\packages\SixLabors.ImageSharp.3.1.11\build\SixLabors.ImageSharp.props')" />
   <Import Project="..\packages\EntityFramework.6.5.1\build\EntityFramework.props" Condition="Exists('..\packages\EntityFramework.6.5.1\build\EntityFramework.props')" />
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
@@ -247,6 +246,9 @@
     </Reference>
     <Reference Include="SixLabors.Fonts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=d998eea7b14cab13, processorArchitecture=MSIL">
       <HintPath>..\packages\SixLabors.Fonts.1.0.1\lib\netstandard2.0\SixLabors.Fonts.dll</HintPath>
+    </Reference>
+    <Reference Include="SixLabors.ImageSharp, Version=2.0.0.0, Culture=neutral, PublicKeyToken=d998eea7b14cab13, processorArchitecture=MSIL">
+      <HintPath>..\packages\SixLabors.ImageSharp.2.1.13\lib\net472\SixLabors.ImageSharp.dll</HintPath>
     </Reference>
     <Reference Include="Spire.License, Version=1.4.0.40, Culture=neutral, PublicKeyToken=b1144360237c8b3f, processorArchitecture=MSIL">
       <HintPath>..\packages\FreeSpire.XLS.12.2.0\lib\net40\Spire.License.dll</HintPath>
@@ -550,6 +552,29 @@
       <DependentUpon>GetDiseaseFiles.cs</DependentUpon>
     </Compile>
     <Compile Include="GpsMatchingBatchDialog.cs" />
+    <Compile Include="A8TotalDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="A8TotalProcessor.cs" />
+    <Compile Include="GpsDiagnostics.cs" />
+    <Compile Include="LbiTrackDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="GpsDiagnosticsDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="GpsDiagnosticPlot.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="GpsDiagnosticMap.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <EmbeddedResource Include="GpsDiagnosticMap.html">
+      <LogicalName>XRDataProcess.GpsDiagnosticMap.html</LogicalName>
+    </EmbeddedResource>
+    <Compile Include="SingleProject.GpsDiagnostics.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="GpsEmergencyRecovery.cs" />
     <Compile Include="SingleProject.GpsEmergency.cs">
       <SubType>Form</SubType>
@@ -608,12 +633,6 @@
     </Compile>
     <Compile Include="统计单元长度.Designer.cs">
       <DependentUpon>统计单元长度.cs</DependentUpon>
-    </Compile>
-    <Compile Include="设置报表桩号.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="设置报表桩号.Designer.cs">
-      <DependentUpon>设置报表桩号.cs</DependentUpon>
     </Compile>
     <Compile Include="路基损坏类型.cs">
       <SubType>Form</SubType>
@@ -701,6 +720,12 @@
       <DependentUpon>SelectShow2001.cs</DependentUpon>
     </Compile>
     <Compile Include="SingleProject.GjExport.cs" />
+    <Compile Include="InertialIriDialog.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="SingleProject.InertialExport.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="SlimProjectExportPaths.cs" />
     <Compile Include="SingleProject.cs">
       <SubType>Form</SubType>
@@ -906,9 +931,6 @@
     <EmbeddedResource Include="统计单元长度.resx">
       <DependentUpon>统计单元长度.cs</DependentUpon>
     </EmbeddedResource>
-    <EmbeddedResource Include="设置报表桩号.resx">
-      <DependentUpon>设置报表桩号.cs</DependentUpon>
-    </EmbeddedResource>
     <EmbeddedResource Include="路基损坏类型.resx">
       <DependentUpon>路基损坏类型.cs</DependentUpon>
     </EmbeddedResource>
@@ -1107,7 +1129,6 @@
     <Error Condition="!Exists('..\packages\Stub.System.Data.SQLite.Core.NetFramework.1.0.117.0\build\net46\Stub.System.Data.SQLite.Core.NetFramework.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\Stub.System.Data.SQLite.Core.NetFramework.1.0.117.0\build\net46\Stub.System.Data.SQLite.Core.NetFramework.targets'))" />
     <Error Condition="!Exists('..\packages\EntityFramework.6.5.1\build\EntityFramework.props')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\EntityFramework.6.5.1\build\EntityFramework.props'))" />
     <Error Condition="!Exists('..\packages\EntityFramework.6.5.1\build\EntityFramework.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\EntityFramework.6.5.1\build\EntityFramework.targets'))" />
-    <Error Condition="!Exists('..\packages\SixLabors.ImageSharp.3.1.11\build\SixLabors.ImageSharp.props')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\SixLabors.ImageSharp.3.1.11\build\SixLabors.ImageSharp.props'))" />
     <Error Condition="!Exists('..\packages\Microsoft.Web.WebView2.1.0.3595.46\build\Microsoft.Web.WebView2.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\Microsoft.Web.WebView2.1.0.3595.46\build\Microsoft.Web.WebView2.targets'))" />
     <Error Condition="!Exists('..\packages\System.ValueTuple.4.6.1\build\net471\System.ValueTuple.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\packages\System.ValueTuple.4.6.1\build\net471\System.ValueTuple.targets'))" />
   </Target>
@@ -1119,10 +1140,25 @@
   <PropertyGroup>
     <PostBuildEvent>if "$(ConfigurationName)" == "Release" (
     if exist "$(TargetDir)*.pdb" del /f /q "$(TargetDir)*.pdb"
-)
-
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$v=(Get-Item '$(TargetPath)').VersionInfo.FileVersion; Set-Content -Path '$(TargetDir)version.txt' -Value $v -Encoding ASCII"</PostBuildEvent>
+)</PostBuildEvent>
   </PropertyGroup>
+  <UsingTask TaskName="ReadExecutableFileVersion" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Executable ParameterType="System.String" Required="true" />
+      <FileVersion ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        FileVersion = System.Diagnostics.FileVersionInfo.GetVersionInfo(Executable).FileVersion;
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="WriteExecutableVersionFile" AfterTargets="PostBuildEvent">
+    <ReadExecutableFileVersion Executable="$(TargetPath)">
+      <Output TaskParameter="FileVersion" PropertyName="ExecutableFileVersion" />
+    </ReadExecutableFileVersion>
+    <WriteLinesToFile File="$(TargetDir)version.txt" Lines="$(ExecutableFileVersion)" Overwrite="true" Encoding="ASCII" />
+  </Target>
   <Import Project="..\packages\Microsoft.Web.WebView2.1.0.3595.46\build\Microsoft.Web.WebView2.targets" Condition="Exists('..\packages\Microsoft.Web.WebView2.1.0.3595.46\build\Microsoft.Web.WebView2.targets')" />
   <Import Project="..\packages\System.ValueTuple.4.6.1\build\net471\System.ValueTuple.targets" Condition="Exists('..\packages\System.ValueTuple.4.6.1\build\net471\System.ValueTuple.targets')" />
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it.

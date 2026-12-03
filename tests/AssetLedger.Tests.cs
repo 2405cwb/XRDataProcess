@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -53,7 +53,7 @@ internal static class AssetLedgerTests
             settingType.GetField("singleInstance", Flags).SetValue(null, settings);
             settingType.GetField("ParmStyle", Flags).SetValue(settings, StandardParmType.RuralRoadlowLevel);
             settingType.GetField("ExcelType", Flags).SetValue(settings, 0);
-            settingType.GetField("is5211MergeArea500", Flags).SetValue(settings, true);
+            settingType.GetField("MergeShortRuralSegments", Flags).SetValue(settings, true);
             settingType.GetField("sheetRoundingOffNum", Flags).SetValue(settings, 5);
             AssetLedgerService.StorageOverride = Path.Combine(root, "library");
             App.GetType("XRDataProcess.AssetLedgerService", true).GetField("StorageOverride", Flags).SetValue(null, AssetLedgerService.Root);
@@ -204,15 +204,18 @@ internal static class AssetLedgerTests
 
         var st = settings.GetType();
         Directory.CreateDirectory(project._PrjPath);
-        st.GetField("is5211MergeArea500", Flags).SetValue(settings, false);
+        st.GetField("MergeShortRuralSegments", Flags).SetValue(settings, false);
         st.GetField("zcSplit", Flags).SetValue(settings, false);
         var normal = UnitPoints(0).ToList();
         var method = global.GetMethod("GetAllMilePart", Flags);
         object[] args = { project._PrjPath, project, 1000, 1, Grades.Keys.ToArray(), normal, Materials, Grades };
-        // 1668m 末段 >=500m，不合并；换成 1400m 验证关闭旧开关仍自动合并。
+        // 同一路段验证开关关闭时保留 400m 尾段，打开时合并。
         var small = Project(project._PrjPath, 0, 1400); args[1] = small;
         method.Invoke(null, args);
-        Check(((List<MilePart>)args[5]).Select(p => p.mile).SequenceEqual(new[] { 0, 1400 }), "Normal rural export always merges short tail regardless of legacy setting");
+        Check(((List<MilePart>)args[5]).Select(p => p.mile).SequenceEqual(new[] { 0, 1000, 1400 }), "Turning merge off preserves the short tail");
+        st.GetField("MergeShortRuralSegments", Flags).SetValue(settings, true);
+        args[5] = UnitPoints(0); method.Invoke(null, args);
+        Check(((List<MilePart>)args[5]).Select(p => p.mile).SequenceEqual(new[] { 0, 1400 }), "Turning merge on merges the short tail");
         st.GetField("zcSplit", Flags).SetValue(settings, true);
         args[1] = project; args[2] = 100; args[5] = UnitPoints(0);
         using (TaskScope(true)) method.Invoke(null, args);
@@ -231,7 +234,7 @@ internal static class AssetLedgerTests
             args[5] = UnitPoints(0); method.Invoke(null, args); Check(((List<MilePart>)args[5]).Count == 3, "Nested task restores previous scope");
         }
         st.GetField("hefeiOutExcel2", Flags).SetValue(settings, false);
-        st.GetField("is5211MergeArea500", Flags).SetValue(settings, true);
+        st.GetField("MergeShortRuralSegments", Flags).SetValue(settings, true);
 
         var rows = new List<HNDtos.RowRoad> {
             new HNDtos.RowRoad { StartMile = 0, EndMile = 800, Grad = 4, RoadType = "沥青", RoadWid = 9.5 },
@@ -286,7 +289,7 @@ internal static class AssetLedgerTests
         settings.GetType().GetField("zcSplit", Flags).SetValue(settings, true);
         foreach (string methodName in new[] { "GetAllDis", "GetSmallRectAllDis", "GetSmallRectAllDis_Select" })
         {
-            var method = global.GetMethods(Flags).Single(m => m.Name == methodName && m.GetParameters().Length >= 10);
+            var method = global.GetMethods(Flags).Single(m => m.IsPublic && m.Name == methodName && m.GetParameters().Length == (methodName == "GetAllDis" ? 12 : 10));
             var args = new object[method.GetParameters().Length];
             object[] input = { project._PrjPath, project, 1, Grades, new double[0], new int[0], null, null, new double[0], segments };
             Array.Copy(input, args, input.Length);
@@ -309,8 +312,7 @@ internal static class AssetLedgerTests
         var settingsFormType = App.GetType("XRDataProcess.软件设置", true);
         using (var settingsForm = (Form)Activator.CreateInstance(settingsFormType))
         {
-            foreach (string name in new[] { "checkBox8", "is5211MergeArea500_ck" })
-                Check(((Control)settingsFormType.GetField(name, Flags).GetValue(settingsForm)).Parent == null, "Obsolete rural settings must be removed from layout");
+            Check(settingsForm.Controls.Find("checkBox8", true).Length == 0, "The settings dialog must not select asset segmentation");
         }
         var service = App.GetType("XRDataProcess.AssetLedgerService", true);
         var document = service.GetMethod("ForProject", Flags).Invoke(null, new object[] { p });
@@ -357,9 +359,9 @@ internal static class AssetLedgerTests
             var combo = (ComboBox)exportType.GetField("assetMode", Flags).GetValue(dialog);
             Check(combo.Items.Count == 2 && combo.SelectedIndex == 0 && combo.Text == "常规分段", "Rural default must be normal, no optional 500m mode");
             bool oldAsset = (bool)settingType.GetField("zcSplit", Flags).GetValue(settings);
-            bool oldMerge = (bool)settingType.GetField("is5211MergeArea500", Flags).GetValue(settings);
+            bool oldMerge = (bool)settingType.GetField("MergeShortRuralSegments", Flags).GetValue(settings);
             Check((bool)exportType.GetMethod("CommitAssetOptions", Flags).Invoke(dialog, null), "Normal report selection can be committed");
-            Check((bool)settingType.GetField("zcSplit", Flags).GetValue(settings) == oldAsset && (bool)settingType.GetField("is5211MergeArea500", Flags).GetValue(settings) == oldMerge, "Report dialog must not modify global segmentation flags");
+            Check((bool)settingType.GetField("zcSplit", Flags).GetValue(settings) == oldAsset && (bool)settingType.GetField("MergeShortRuralSegments", Flags).GetValue(settings) == oldMerge, "Report dialog must not modify global segmentation flags");
             Check(dialog.Controls.Cast<Control>().Any(c => c.Dock == DockStyle.Bottom), "Export commands must remain visible");
             foreach (Control control in dialog.Controls) Console.WriteLine("Export layout: " + control.GetType().Name + " " + control.Dock + " " + control.Bounds);
             Check(dialog.Controls.Cast<Control>().Single(c => c.Dock == DockStyle.Fill).Top >= 70, "Segmentation strip hidden by report contents");
@@ -428,18 +430,18 @@ internal static class AssetLedgerTests
                 Check((bool)type.GetMethod("CommitAssetOptions", Flags).Invoke(dialog, null), "TCI/SCI normal mode commit");
                 combo.SelectedIndex = 1;
                 Check((bool)type.GetMethod("CommitAssetOptions", Flags).Invoke(dialog, null), "TCI/SCI explicit asset preflight and binding");
-                Check(!((Control)type.GetField("button_SetExcelMile", Flags).GetValue(dialog)).Enabled, "Asset boundaries cannot be silently combined with manual ranges");
+                Check(type.GetField("button_SetExcelMile", Flags) == null, "Removed manual range control must not return");
                 Check(!AssetLedgerService.UsesAssetSegments && !(bool)settingsType.GetField("zcSplit", Flags).GetValue(settings), "TCI/SCI dialog must not activate a global asset scope");
                 var strip = dialog.Controls.OfType<TableLayoutPanel>().Single();
                 var button = strip.Controls.Cast<Control>().Single(c => c.Text == "选择 / 查看资产表");
                 Check(button.Width >= TextRenderer.MeasureText(button.Text, button.Font).Width + 20, "TCI/SCI asset command must not clip");
                 var commands = dialog.Controls.Cast<Control>().Single(c => c.Dock == DockStyle.Bottom);
-                Check(commands.Bottom <= dialog.ClientSize.Height && commands.Controls.Cast<Control>().All(c => c.Bottom <= commands.ClientSize.Height), "TCI/SCI command strip must remain visible");
                 using (var bitmap = new Bitmap(dialog.Width, dialog.Height))
                 {
                     dialog.DrawToBitmap(bitmap, new Rectangle(0, 0, dialog.Width, dialog.Height));
                     bitmap.Save(Path.Combine(Path.GetTempPath(), "xr-street-options-" + style + ".png"));
                 }
+                Check(commands.Bottom <= dialog.ClientSize.Height && commands.Controls.Cast<Control>().All(c => c.Bottom <= commands.ClientSize.Height), "TCI/SCI command strip must remain visible: " + dialog.ClientSize + " / " + commands.Bounds + " / " + string.Join(", ", commands.Controls.Cast<Control>().Select(c => c.Text + c.Bounds)));
                 dialog.Close();
             }
         }

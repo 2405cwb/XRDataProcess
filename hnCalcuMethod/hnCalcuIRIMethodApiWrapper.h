@@ -8,6 +8,10 @@
 #define PI_M      3.141592653589793238462643383279
 namespace  hnCalcuIRIMethodApiWrapper
 {
+    extern "C" _declspec(dllexport) bool _stdcall exportInertialSamples(const char* path);
+    extern "C" _declspec(dllexport) bool _stdcall integrateInertialSamples(const char* source, const char* destination);
+    extern "C" _declspec(dllexport) int _stdcall integrateInertialArrays(const double* time, const double* distance,
+        const double* acceleration, int count, double* output, int capacity);
 	extern "C" _declspec(dllexport) void _stdcall setParam(const char* strDaqPath, int nImuHz);
 	extern "C" _declspec(dllexport) void _stdcall setSaveResamplePath(const char* strSaveResamplePath);
 	extern "C" _declspec(dllexport) void _stdcall setSaveIRIPath10(const char* strSavePath, bool bSaveIRI10);

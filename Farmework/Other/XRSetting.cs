@@ -228,8 +228,6 @@ namespace Farmework.Other
 
             IsCheckIRIGPSTime = inisetting.ReadBool("UI", "IsCheckIRIGPSTime", true);
             hasCamsetting = inisetting.ReadBool("UI", "HasCamsetting", false);
-            needSub = inisetting.ReadBool("UI", "NeedSub", false);
-            subData = inisetting.ReadString("UI", "SubData", "");
             recordHumanDis = inisetting.ReadBool("UI", "RecordHumanDis", false);
            
             rutKCorrect = inisetting.ReadDouble("UI", "RutKCorrect", 0.0);
@@ -370,8 +368,6 @@ namespace Farmework.Other
 
                 inisetting.WriteBool("UI", "IsCheckIRIGPSTime", IsCheckIRIGPSTime);
                 inisetting.WriteBool("UI", "HasCamsetting", hasCamsetting);
-                inisetting.WriteBool("UI", "NeedSub", needSub);
-                inisetting.WriteString("UI", "SubData", subData);
                 inisetting.WriteBool("UI", "RecordHumanDis", recordHumanDis);
                 inisetting.WriteDouble("UI", "RutKCorrect", rutKCorrect);
                 inisetting.WriteDouble("UI", "RutBCorrect", rutBCorrect);
@@ -775,14 +771,6 @@ namespace Farmework.Other
         //public string real_MM800 = "";
         //农村路是否存在配置文件
         public bool hasCamsetting = false;
-        //需要分段出表
-        public bool needSub = false;
-        public string subData = null;
-        /// <summary>
-        /// 用于记录分段出表当前区间
-        /// 供生成桩号时读取  以确定该用哪个区间进行过滤
-        /// </summary>
-        public string nowSubIndexStr = "";
         //是否记录人工病害
         public bool recordHumanDis = false;
         //合肥报表标志

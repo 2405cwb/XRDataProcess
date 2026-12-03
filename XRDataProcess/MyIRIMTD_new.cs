@@ -1660,13 +1660,8 @@ namespace XRDataProcess
                 }
 
                 // 再计算当前状态步；该步进入下一段。
-                double YSU = ComputeYSU(iridata, i, DeltLen);
-                UpdateState(ZSU, oldZSU, YSU, DeltLen);
-
-                irisum += Math.Abs(ZSU[0] - ZSU[2]);
+                irisum += AccumulateIriStep(iridata, DeltLen, i, ZSU, oldZSU);
                 count++;
-
-                Array.Copy(ZSU, oldZSU, 4);
             }
 
 
@@ -1841,6 +1836,39 @@ namespace XRDataProcess
         /// <summary>
         /// 初始化状态变量 oldZSU
         /// </summary>
+        internal static double[] CalculateInertialProfileIri(double[] heights, double interval)
+        {
+            int pointsPerSegment = (int)Math.Round(10 / interval);
+            int first = interval == 0.1 ? 3 : 1;
+            double[] previous = InitializeState(heights, interval, heights.Length);
+            double[] state = new double[4];
+            var result = new List<double>();
+            double sum = 0;
+            int count = 0;
+            for (int i = first; i < heights.Length; i++)
+            {
+                if (i % pointsPerSegment == 0)
+                {
+                    result.Add(sum / count);
+                    sum = 0;
+                    count = 0;
+                }
+                sum += AccumulateIriStep(heights, interval, i, state, previous);
+                count++;
+            }
+            if (count > 0) result.Add(sum / count);
+            return result.ToArray();
+        }
+
+        private static double AccumulateIriStep(double[] heights, double interval, int index,
+            double[] state, double[] previous)
+        {
+            UpdateState(state, previous, ComputeYSU(heights, index, interval), interval);
+            double response = Math.Abs(state[0] - state[2]);
+            Array.Copy(state, previous, 4);
+            return response;
+        }
+
         private static double[] InitializeState(double[] iridata, double DeltLen, int len)
         {
             double[] oldZSU = new double[4];

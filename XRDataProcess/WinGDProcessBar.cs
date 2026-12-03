@@ -1,13 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Linq;
-using System.Text;
 using System.Windows.Forms;
-using System.Runtime.InteropServices;
-using System.IO;
 
 namespace XRDataProcess
 {
@@ -17,10 +10,6 @@ namespace XRDataProcess
         private delegate void ProMainLogHandle(string log);
         private ProMainTextHandle MyMainTexthandle = null;
         private ProMainLogHandle MyMainLoghandle = null;
-        public delegate void callBack(float index, string mes);
-        [DllImport(@"hnCalcuMethod", EntryPoint = "setCallBack", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void AutoExtractFeature(callBack cb = null);
-        public callBack iriCall = null;//回调标志
         public WinGDProcessBar()
         {
             InitializeComponent();
@@ -68,32 +57,18 @@ namespace XRDataProcess
         }
       
         private string tempStr = "";
-        private System.IO.DirectoryInfo di;
-        private System.IO.FileInfo[] files;
-        public void AddMainVal1(float step, string mes)
+        internal void ReportCalculationProgress(int percent, string message)
         {
-            //progressBar1.Value += (int)step;
-            //label1.Text = mes;
-            if (bar_iri.InvokeRequired)
+            if (InvokeRequired)
             {
-                bar_iri.Invoke(iriCall, step, mes);
+                Invoke(new Action<int, string>(ReportCalculationProgress), percent, message);
+                return;
             }
-            else
+            bar_iri.Value = bar_iri.Maximum * percent / 100;
+            if (tempStr != message)
             {
-                bar_iri.Value = (int)(bar_iri.Maximum * step);
-            }
-            if (loginfo.InvokeRequired)
-            {
-                loginfo.Invoke(iriCall, step, mes);
-            }
-            else
-            {
-                if (tempStr != mes)
-                {
-                    loginfo.Text += string.Format("{0:yyyy-MM-dd hh:mm:ss}\t{1}\r\n", DateTime.Now, mes);
-                    tempStr = mes;
-                }
-
+                TextInfoAdd(message);
+                tempStr = message;
             }
         }
 
@@ -102,13 +77,6 @@ namespace XRDataProcess
 
         }
 
-        private void Form1_Load(object sender, EventArgs e)
-        {
-            iriCall = new callBack(AddMainVal1);
-            bar_iri.Value = 0;
-            AutoExtractFeature(iriCall);
-        }
+        private void Form1_Load(object sender, EventArgs e) => bar_iri.Value = 0;
     }
 }
-    
-             

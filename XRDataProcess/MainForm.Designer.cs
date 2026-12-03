@@ -127,6 +127,10 @@
             this.barButtonItem58 = new DevExpress.XtraBars.BarButtonItem();
             this.barButtonItem59 = new DevExpress.XtraBars.BarButtonItem();
             this.barButtonItem60 = new DevExpress.XtraBars.BarButtonItem();
+            this.barButtonOfficeRepair = new DevExpress.XtraBars.BarButtonItem();
+            this.barButtonProjectSplit = new DevExpress.XtraBars.BarButtonItem();
+            this.barButtonLbiTrack = new DevExpress.XtraBars.BarButtonItem();
+            this.barButtonA8Total = new DevExpress.XtraBars.BarButtonItem();
             this.ribbonMiniToolbar1 = new DevExpress.XtraBars.Ribbon.RibbonMiniToolbar(this.components);
             this.ribbonPage1 = new DevExpress.XtraBars.Ribbon.RibbonPage();
             this.ribbonPageGroup1 = new DevExpress.XtraBars.Ribbon.RibbonPageGroup();
@@ -142,6 +146,8 @@
             this.ribbonPageGroup8 = new DevExpress.XtraBars.Ribbon.RibbonPageGroup();
             this.ribbonPageGroup9 = new DevExpress.XtraBars.Ribbon.RibbonPageGroup();
             this.ribbonPageGroup10 = new DevExpress.XtraBars.Ribbon.RibbonPageGroup();
+            this.ribbonPageCustom = new DevExpress.XtraBars.Ribbon.RibbonPage();
+            this.ribbonPageGroupReportTools = new DevExpress.XtraBars.Ribbon.RibbonPageGroup();
             this.repositoryItemComboBox1 = new DevExpress.XtraEditors.Repository.RepositoryItemComboBox();
             this.repositoryItemTextEdit1 = new DevExpress.XtraEditors.Repository.RepositoryItemTextEdit();
             this.repositoryItemComboBox2 = new DevExpress.XtraEditors.Repository.RepositoryItemComboBox();
@@ -274,10 +280,14 @@
             this.barButtonItem_loads,
             this.barButtonItem58,
             this.barButtonItem59,
-            this.barButtonItem60});
+            this.barButtonItem60,
+            this.barButtonOfficeRepair,
+            this.barButtonProjectSplit,
+            this.barButtonLbiTrack,
+            this.barButtonA8Total});
             this.ribbonControl1.Location = new System.Drawing.Point(0, 0);
             this.ribbonControl1.Margin = new System.Windows.Forms.Padding(29, 26, 29, 26);
-            this.ribbonControl1.MaxItemId = 203;
+            this.ribbonControl1.MaxItemId = 207;
             this.ribbonControl1.MiniToolbars.Add(this.ribbonMiniToolbar1);
             this.ribbonControl1.Name = "ribbonControl1";
             this.ribbonControl1.OptionsMenuMinWidth = 3216;
@@ -287,7 +297,8 @@
             this.ribbonPage1,
             this.ribbonPage2,
             this.ribbonPage3,
-            this.ribbonPage4});
+            this.ribbonPage4,
+            this.ribbonPageCustom});
             this.ribbonControl1.QuickToolbarItemLinks.Add(this.barButtonItem_load);
             this.ribbonControl1.QuickToolbarItemLinks.Add(this.barButtonItem_cfg);
             this.ribbonControl1.QuickToolbarItemLinks.Add(this.barButtonItem_IRM);
@@ -1142,7 +1153,43 @@
             this.barButtonItem60.Name = "barButtonItem60";
             this.barButtonItem60.RibbonStyle = DevExpress.XtraBars.Ribbon.RibbonItemStyles.Large;
             this.barButtonItem60.ItemClick += new DevExpress.XtraBars.ItemClickEventHandler(this.barButtonItem60_ItemClick);
-            // 
+            //
+            // barButtonOfficeRepair
+            //
+            this.barButtonOfficeRepair.Caption = "报表环境检测";
+            this.barButtonOfficeRepair.Id = 203;
+            this.barButtonOfficeRepair.ImageOptions.Image = ((System.Drawing.Image)(resources.GetObject("barButtonOfficeRepair.ImageOptions.Image")));
+            this.barButtonOfficeRepair.Name = "barButtonOfficeRepair";
+            this.barButtonOfficeRepair.RibbonStyle = DevExpress.XtraBars.Ribbon.RibbonItemStyles.Large;
+            this.barButtonOfficeRepair.ItemClick += new DevExpress.XtraBars.ItemClickEventHandler(this.OfficeRepairButtonClick);
+            //
+            // barButtonProjectSplit
+            //
+            this.barButtonProjectSplit.Caption = "工程拆分";
+            this.barButtonProjectSplit.Id = 204;
+            this.barButtonProjectSplit.ImageOptions.LargeImage = ((System.Drawing.Image)(resources.GetObject("barButtonProjectSplit.ImageOptions.LargeImage")));
+            this.barButtonProjectSplit.Name = "barButtonProjectSplit";
+            this.barButtonProjectSplit.RibbonStyle = DevExpress.XtraBars.Ribbon.RibbonItemStyles.Large;
+            this.barButtonProjectSplit.ItemClick += new DevExpress.XtraBars.ItemClickEventHandler(this.ProjectSplitButtonClick);
+            //
+            // barButtonLbiTrack
+            //
+            this.barButtonLbiTrack.Caption = "LBI 轨迹查看";
+            this.barButtonLbiTrack.Id = 205;
+            this.barButtonLbiTrack.ImageOptions.ImageIndex = 4;
+            this.barButtonLbiTrack.Name = "barButtonLbiTrack";
+            this.barButtonLbiTrack.RibbonStyle = DevExpress.XtraBars.Ribbon.RibbonItemStyles.Large;
+            this.barButtonLbiTrack.ItemClick += new DevExpress.XtraBars.ItemClickEventHandler(this.LbiTrackButtonClick);
+            //
+            // barButtonA8Total
+            //
+            this.barButtonA8Total.Caption = "A8表合计处理";
+            this.barButtonA8Total.Id = 206;
+            this.barButtonA8Total.ImageOptions.ImageIndex = 1;
+            this.barButtonA8Total.Name = "barButtonA8Total";
+            this.barButtonA8Total.RibbonStyle = DevExpress.XtraBars.Ribbon.RibbonItemStyles.Large;
+            this.barButtonA8Total.ItemClick += new DevExpress.XtraBars.ItemClickEventHandler(this.A8TotalButtonClick);
+            //
             // ribbonPage1
             // 
             this.ribbonPage1.Groups.AddRange(new DevExpress.XtraBars.Ribbon.RibbonPageGroup[] {
@@ -1278,6 +1325,9 @@
             this.ribbonPageGroup8.ItemLinks.Add(this.barButtonItem56);
             this.ribbonPageGroup8.ItemLinks.Add(this.barButtonItem58);
             this.ribbonPageGroup8.ItemLinks.Add(this.barButtonItem60);
+            this.ribbonPageGroup8.ItemLinks.Add(this.barButtonOfficeRepair);
+            this.ribbonPageGroup8.ItemLinks.Add(this.barButtonProjectSplit);
+            this.ribbonPageGroup8.ItemLinks.Add(this.barButtonLbiTrack);
             this.ribbonPageGroup8.Name = "ribbonPageGroup8";
             this.ribbonPageGroup8.Text = "工具";
             // 
@@ -1294,7 +1344,20 @@
             this.ribbonPageGroup10.ItemLinks.Add(this.barButtonItem57);
             this.ribbonPageGroup10.Name = "ribbonPageGroup10";
             this.ribbonPageGroup10.Text = "客户定制功能";
-            // 
+            //
+            // ribbonPageCustom
+            //
+            this.ribbonPageCustom.Groups.AddRange(new DevExpress.XtraBars.Ribbon.RibbonPageGroup[] {
+            this.ribbonPageGroupReportTools});
+            this.ribbonPageCustom.Name = "ribbonPageCustom";
+            this.ribbonPageCustom.Text = "定制需求";
+            //
+            // ribbonPageGroupReportTools
+            //
+            this.ribbonPageGroupReportTools.ItemLinks.Add(this.barButtonA8Total);
+            this.ribbonPageGroupReportTools.Name = "ribbonPageGroupReportTools";
+            this.ribbonPageGroupReportTools.Text = "报表工具";
+            //
             // repositoryItemComboBox1
             // 
             this.repositoryItemComboBox1.AutoHeight = false;
@@ -1414,7 +1477,7 @@
             this.dockPanel_main_Plist.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel_main_Plist.Name = "dockPanel_main_Plist";
             this.dockPanel_main_Plist.OriginalSize = new System.Drawing.Size(200, 200);
-            this.dockPanel_main_Plist.Size = new System.Drawing.Size(180, 784);
+            this.dockPanel_main_Plist.Size = new System.Drawing.Size(200, 784);
             this.dockPanel_main_Plist.Text = "工程列表";
             this.dockPanel_main_Plist.Collapsed += new DevExpress.XtraBars.Docking.DockPanelEventHandler(this.dockPanel_main_Plist_Collapsed);
             // 
@@ -1424,7 +1487,7 @@
             this.dockPanel2_Container.Location = new System.Drawing.Point(4, 32);
             this.dockPanel2_Container.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel2_Container.Name = "dockPanel2_Container";
-            this.dockPanel2_Container.Size = new System.Drawing.Size(170, 748);
+            this.dockPanel2_Container.Size = new System.Drawing.Size(190, 748);
             this.dockPanel2_Container.TabIndex = 0;
             // 
             // treeView_main
@@ -1434,7 +1497,7 @@
             this.treeView_main.Location = new System.Drawing.Point(0, 0);
             this.treeView_main.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.treeView_main.Name = "treeView_main";
-            this.treeView_main.Size = new System.Drawing.Size(170, 748);
+            this.treeView_main.Size = new System.Drawing.Size(190, 748);
             this.treeView_main.TabIndex = 0;
             this.treeView_main.AfterSelect += new System.Windows.Forms.TreeViewEventHandler(this.treeView_main_AfterSelect);
             // 
@@ -1443,11 +1506,11 @@
             this.dockPanel_main_data.Controls.Add(this.dockPanel3_Container);
             this.dockPanel_main_data.Dock = DevExpress.XtraBars.Docking.DockingStyle.Fill;
             this.dockPanel_main_data.ID = new System.Guid("b525c7fd-749f-4a5f-ae6b-43d68bd5ec99");
-            this.dockPanel_main_data.Location = new System.Drawing.Point(180, 197);
+            this.dockPanel_main_data.Location = new System.Drawing.Point(200, 197);
             this.dockPanel_main_data.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel_main_data.Name = "dockPanel_main_data";
             this.dockPanel_main_data.OriginalSize = new System.Drawing.Size(1853, 200);
-            this.dockPanel_main_data.Size = new System.Drawing.Size(1813, 784);
+            this.dockPanel_main_data.Size = new System.Drawing.Size(1793, 784);
             this.dockPanel_main_data.Text = "工程数据";
             // 
             // dockPanel3_Container
@@ -1455,7 +1518,7 @@
             this.dockPanel3_Container.Location = new System.Drawing.Point(4, 32);
             this.dockPanel3_Container.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
             this.dockPanel3_Container.Name = "dockPanel3_Container";
-            this.dockPanel3_Container.Size = new System.Drawing.Size(1805, 748);
+            this.dockPanel3_Container.Size = new System.Drawing.Size(1785, 748);
             this.dockPanel3_Container.TabIndex = 0;
             // 
             // dockPanel1
@@ -1473,8 +1536,8 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(9F, 18F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1993, 981);
-            this.Controls.Add(this.dockPanel_main_Plist);
             this.Controls.Add(this.dockPanel_main_data);
+            this.Controls.Add(this.dockPanel_main_Plist);
             this.Controls.Add(this.ribbonControl1);
             this.IconOptions.Icon = ((System.Drawing.Icon)(resources.GetObject("MainForm.IconOptions.Icon")));
             this.Margin = new System.Windows.Forms.Padding(4, 3, 4, 3);
@@ -1620,6 +1683,12 @@
         private DevExpress.XtraBars.Ribbon.RibbonMiniToolbar ribbonMiniToolbar1;
         private DevExpress.XtraBars.Ribbon.RibbonPage ribbonPage4;
         private DevExpress.XtraBars.Ribbon.RibbonPageGroup ribbonPageGroup8;
+        private DevExpress.XtraBars.Ribbon.RibbonPage ribbonPageCustom;
+        private DevExpress.XtraBars.Ribbon.RibbonPageGroup ribbonPageGroupReportTools;
+        private DevExpress.XtraBars.BarButtonItem barButtonOfficeRepair;
+        private DevExpress.XtraBars.BarButtonItem barButtonProjectSplit;
+        private DevExpress.XtraBars.BarButtonItem barButtonLbiTrack;
+        private DevExpress.XtraBars.BarButtonItem barButtonA8Total;
         private DevExpress.XtraBars.BarButtonItem barButtonItem37;
         private DevExpress.XtraBars.BarButtonItem barButtonItem36;
         private DevExpress.XtraBars.BarButtonItem barButtonItem47;

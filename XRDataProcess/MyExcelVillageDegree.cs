@@ -513,6 +513,9 @@ namespace XRDataProcess
         public static bool InitProDataD(DirectoryInfo prjdir, ProjectInfo prjinfo,double disval,
        bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsPBI, bool IsSpeed, bool IsMeanMPD = false)
         {
+            // 每个工程独立加载纵断面，避免沿用上一个工程的高程。
+            _LiriHVal = null;
+            _RiriHVal = null;
             _SpeedVal = null;
 
             bool IRIRes = true, RutRes = true, MTDRes = true, PBIRes = true, GPSRes = true, MaxRutRes = true, MPDRes = true;
@@ -12659,6 +12662,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             int len = roadpart10.Count-1;
             List<string> datas = new List<string>();
             datas.Add(GJTitles.IriTitle);
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
 
@@ -12671,7 +12675,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 }
                 else
                 {
-                    line = string.Join(",",( smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
+                    line = string.Join(",",( smile * 0.001).ToString("f3"), rightOnly ? "" : LIRIMeanVal[i].ToString("f2"), rightOnly ? LIRIMeanVal[i].ToString("f2") : "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
                 }
                 datas.Add(line);
             }
@@ -12708,6 +12712,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             int len = roadpart10.Count - 1;
             List<string> datas = new List<string>();
             datas.Add(GJTitles.IriTitle);
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
                 int smile = roadpart10[i].mile;
@@ -12720,7 +12725,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 }
                 else
                 {//单平整度
-                    line = string.Join(",", (smile * 0.001).ToString("f3"), LIRIMeanVal[i].ToString("f2"), "0.00", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
+                    line = string.Join(",", (smile * 0.001).ToString("f3"), rightOnly ? "" : LIRIMeanVal[i].ToString("f2"), rightOnly ? LIRIMeanVal[i].ToString("f2") : "", LIRIMeanVal[i].ToString("f2"), (SpeedVal[i] * 1000 / 3600).ToString("f2"));
                 }
                 datas.Add(line);
             }
@@ -12885,6 +12890,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             datas.Add(GJTitles.RIFileJgTitle);
             bool hasRdlta = rDeltaHVal != null ? true : false;
 
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
 
@@ -12894,9 +12900,14 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 if (lDeltaHVal != null)
                 {
                     line += ",";
-                    line += lDeltaHVal[i];
+                    line += rightOnly ? "" : lDeltaHVal[i];
 
-                    if (hasRdlta && rDeltaHVal.Length > i)
+                    if (rightOnly)
+                    {
+                        line += ",";
+                        line += lDeltaHVal[i];
+                    }
+                    else if (hasRdlta && rDeltaHVal.Length > i)
                     {
                         line += ",";
                         line += rDeltaHVal[i];
@@ -12953,6 +12964,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             datas.Add(GJTitles.RIFileJgTitle);
             bool hasRdlta = rDeltaHVal != null ? true : false;
 
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
 
@@ -12963,9 +12975,14 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 if (lDeltaHVal != null)
                 {
                     line += ",";
-                    line += lDeltaHVal[i];
+                    line += rightOnly ? "" : lDeltaHVal[i];
 
-                    if (hasRdlta && rDeltaHVal.Length > i)
+                    if (rightOnly)
+                    {
+                        line += ",";
+                        line += lDeltaHVal[i];
+                    }
+                    else if (hasRdlta && rDeltaHVal.Length > i)
                     {
                         line += ",";
                         line += rDeltaHVal[i];
@@ -12997,6 +13014,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             datas.Add(GJTitles.RIFileJgTitle);
             bool hasRdlta = rDeltaHVal != null ? true : false;
 
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
 
@@ -13007,9 +13025,14 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 if (lDeltaHVal != null)
                 {
                     line += ",";
-                    line += lDeltaHVal[i].ToString("f2");  // 甘肃要求数据精确到小数点后两位
+                    line += rightOnly ? "" : lDeltaHVal[i].ToString("f2");  // 甘肃要求数据精确到小数点后两位
 
-                    if (hasRdlta && rDeltaHVal.Length > i)
+                    if (rightOnly)
+                    {
+                        line += ",";
+                        line += lDeltaHVal[i].ToString("f2");
+                    }
+                    else if (hasRdlta && rDeltaHVal.Length > i)
                     {
                         line += ",";
                         line += rDeltaHVal[i].ToString("f2");  // 甘肃要求数据精确到小数点后两位
@@ -13041,6 +13064,7 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
             datas.Add("桩号(km),左高程(mm),右高程(mm),速度(m/s)");
             bool hasRdlta = rDeltaHVal != null ? true : false;
 
+            bool rightOnly = GlobalExcel.PrimaryIriSide(prjinfo, prjinfo._PrjPath) == 1;
             for (int i = 0; i < len; i++)
             {
 
@@ -13051,9 +13075,14 @@ ProjectInfo prjinfo, DirectoryInfo prjdir, List<MilePart> RoadPart10M)
                 if (lDeltaHVal != null)
                 {
                     line += ",";
-                    line += lDeltaHVal[i];
+                    line += rightOnly ? "" : lDeltaHVal[i];
 
-                    if (hasRdlta && rDeltaHVal.Length > i)
+                    if (rightOnly)
+                    {
+                        line += ",";
+                        line += lDeltaHVal[i];
+                    }
+                    else if (hasRdlta && rDeltaHVal.Length > i)
                     {
                         line += ",";
                         line += rDeltaHVal[i];

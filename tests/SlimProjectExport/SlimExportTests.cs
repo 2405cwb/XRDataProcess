@@ -72,9 +72,13 @@ class SlimExportTests
             File.WriteAllText(Path.Combine(street, "disease.rbd"), "front disease");
             string setting = Path.Combine(source, "Setting.ini");
             File.WriteAllText(setting, "source fixture");
+            foreach (string channel in new[] { "DAQ0", "DAQ1" })
+                File.WriteAllText(Path.Combine(Dir(Path.Combine(source, "IRIMTD", channel)), "Coeff.dat"), channel);
             object project = Project(source);
             Reject(() => Export(project, Path.GetDirectoryName(source)), "上级目录");
             string target = Export(project, output);
+            foreach (string channel in new[] { "DAQ0", "DAQ1" })
+                Check(File.ReadAllText(Path.Combine(target, "IRIMTD", channel, "Coeff.dat")) == channel, "coefficients missing for " + channel);
             Check(File.ReadAllText(Path.Combine(target, "Setting.ini")) == "source fixture", "setting missing");
             Check(File.Exists(Path.Combine(target, "RoadImg", "Camera0", "Image_0000", "disease.txt")), "road disease missing");
             Check(File.Exists(Path.Combine(target, "StreetImg", "Camera0", "Image_0000", "disease.rbd")), "front disease missing");

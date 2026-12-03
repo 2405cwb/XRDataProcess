@@ -293,6 +293,9 @@ namespace XRDataProcess
         public static bool InitProDataD(DirectoryInfo prjdir, ProjectInfo prjinfo, double disval,
    bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsPBI, bool IsSpeed, bool IsMeanMPD = false)
         {
+            // 每个工程独立加载纵断面，避免沿用上一个工程的高程。
+            _LiriHVal = null;
+            _RiriHVal = null;
             _SpeedVal = null;
 
             bool IRIRes = true, RutRes = true, MTDRes = true, PBIRes = true, GPSRes = true, MaxRutRes = true, MPDRes = true;
@@ -373,6 +376,12 @@ namespace XRDataProcess
         public static bool InitProData(DirectoryInfo prjdir, ProjectInfo prjinfo, int disval,
              bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsMaxRut, int PartType, bool IsSpeed, bool IsGPS)
         {
+            return InitProData(prjdir, prjinfo, disval, IsDis, IsMeanIRI, IsMeanMTD, IsMeanRut, IsMaxRut, PartType, IsSpeed, IsGPS, false);
+        }
+
+        private static bool InitProData(DirectoryInfo prjdir, ProjectInfo prjinfo, int disval,
+             bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsMaxRut, int PartType, bool IsSpeed, bool IsGPS, bool strictDiseaseRead)
+        {
             bool IRIRes = true, RutRes = true, MTDRes = true, GPSRes = true;
             if (_RoadPart != null)
             {
@@ -388,6 +397,7 @@ namespace XRDataProcess
             }
             catch
             {
+                if (strictDiseaseRead) throw new InvalidDataException("不支持的城镇道路等级：" + prjinfo._RoadGrade);
                 MessageBox.Show(string.Format("【市政道路】不包含【{0}】请检查工程数据！", prjinfo._RoadGrade));
                 System.Environment.Exit(0);
             }
@@ -421,7 +431,7 @@ namespace XRDataProcess
                     GlobalExcel.GetRutDisVal(prjinfo, prjdir, _RoadPart1M, ref _SRutDisValL, ref _SRutDisValR, ref _SRutDisMile);
 
                 }
-                GlobalExcel.GetAllDis(prjdir.FullName, prjinfo, prjinfo._Direction, _RoadGradeDict, _SRutDisValL, _SRutDisMile, ref _RoadDisList, ref _RoadRepairList, _rutThresh, _RoadPart, _SRutDisValR, true);
+                GlobalExcel.GetAllDis(prjdir.FullName, prjinfo, prjinfo._Direction, _RoadGradeDict, _SRutDisValL, _SRutDisMile, ref _RoadDisList, ref _RoadRepairList, _rutThresh, _RoadPart, _SRutDisValR, true, strictDiseaseRead);
             }
 
             if (prjinfo._IsIRIMTD)
@@ -2250,40 +2260,93 @@ namespace XRDataProcess
             return sval;
         }
 
+        public static void ExportPciWithDiagnostics(MSExcel.Application excelApp, string path, ProjectInfo prjinfo,
+            DirectoryInfo prjdir, int disval)
+        {
+            string logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "夕睿光电", "内业数据处理软件", "Logs");
+            Directory.CreateDirectory(logDirectory);
+            string logPath = Path.Combine(logDirectory, "City-PCI-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" +
+                Guid.NewGuid().ToString("N").Substring(0, 8) + ".log");
+            using (var diagnostic = new StreamWriter(logPath, false, Encoding.UTF8) { AutoFlush = true })
+            {
+                Action<string> trace = text => diagnostic.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff") + " " + text);
+                try
+                {
+                    trace(string.Format("工程：{0}；分段：{1} 米；分段方式：{2}；按台账：{3}；排序：{4}",
+                        prjdir.FullName, disval, _Setting.PartType, AssetLedgerService.UsesAssetSegments, _Setting.IsExcelSort));
+                    trace("准备分段、病害和打标");
+                    if (!InitProData(prjdir, prjinfo, disval, true, false, false, false, false,
+                        _Setting.PartType, false, false, true))
+                        throw new InvalidDataException("工程数据准备失败。");
+                    OutputPciCore(excelApp, path, prjinfo, prjdir, disval, trace);
+                    trace("PCI 报表导出完成");
+                }
+                catch (Exception ex)
+                {
+                    trace(ex.ToString());
+                    throw new IOException("PCI 报表导出失败：" + ex.Message + "\r\n诊断日志：" + logPath, ex);
+                }
+            }
+        }
+
         public static void OutputPCI(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, int disval)
         {
-            string srcxls = string.Format(@"{0}\报表模板\城镇道路\路面破损评价等级记录表.xlsx",
-                System.Windows.Forms.Application.StartupPath, disval);
-            string Destxls = string.Format(@"{0}\{1}_PCI_{2}m.xlsx", path, prjdir.Name, disval);
-            MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, Type.Missing,
-                true, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
-                Type.Missing, Type.Missing, Type.Missing, Type.Missing,
-                Type.Missing, Type.Missing, Type.Missing, Type.Missing);
-            MSExcel.Worksheet _Worksheet = null;
-            _Workbook.SaveAs(Destxls, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
-                MSExcel.XlSaveAsAccessMode.xlNoChange, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing);
-            _Worksheet = _Workbook.Sheets["Sheet1"] as MSExcel.Worksheet;
-
-            if (_Setting.PartType == 0)
-            {
-                WritePCI2Xls(_Worksheet, prjinfo, prjdir, _RoadPart, _RoadDisList, _MarkVal);
-            }
-            else if (_Setting.PartType == 1)
-            {
-                WritePCI2Xls_Dmi(_Worksheet, prjinfo, prjdir, _RoadPart, _RoadDisList, _MarkVal);
-            }
-
-            _Workbook.Save();
-            _Workbook.Close(Type.Missing, Type.Missing, Type.Missing);
-            int generation = System.GC.GetGeneration(excelApp);
-            System.GC.Collect(generation);//垃圾回收
-            System.GC.WaitForPendingFinalizers();
+            OutputPciCore(excelApp, path, prjinfo, prjdir, disval, null);
         }
+
+        private static void OutputPciCore(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir,
+            int disval, Action<string> trace)
+        {
+            string srcxls = Path.Combine(System.Windows.Forms.Application.StartupPath,
+                @"报表模板\城镇道路\路面破损评价等级记录表.xlsx");
+            string destxls = Path.Combine(path, string.Format("{0}_PCI_{1}m.xlsx", prjdir.Name, disval));
+            trace?.Invoke("输入状态：分段边界=" + (_RoadPart == null ? "null" : _RoadPart.Count.ToString()) +
+                "；病害=" + (_RoadDisList == null ? "null" : _RoadDisList.Length.ToString()) +
+                "；打标=" + (_MarkVal == null ? "null" : _MarkVal.Length.ToString()) +
+                "；PCI 等级配置=" + (_PCIGrade == null ? "null" : _PCIGrade.Length.ToString()));
+            if (_RoadPart == null || _RoadPart.Count < 2) throw new InvalidDataException("没有可用于 PCI 评价的有效分段。");
+            if (_RoadDisList == null) throw new InvalidDataException("病害数据未加载。");
+            if (_MarkVal == null || _MarkVal.Length < _RoadPart.Count - 1) throw new InvalidDataException("分段打标数据未初始化。");
+            if (_PCIGrade == null) throw new InvalidDataException("PCI 等级配置未载入。");
+
+            trace?.Invoke("打开模板：" + srcxls);
+            MSExcel.Workbook workbook = null;
+            try
+            {
+                workbook = excelApp.Workbooks.Open(srcxls, UpdateLinks: 0, ReadOnly: true);
+                if (workbook == null) throw new InvalidDataException("Excel 未返回 PCI 模板工作簿。");
+                trace?.Invoke("读取模板工作表 Sheet1");
+                object sheetObject = workbook.Sheets["Sheet1"];
+                var worksheet = sheetObject as MSExcel.Worksheet;
+                trace?.Invoke("Sheet1：" + (worksheet == null ? (sheetObject == null ? "未取得对象" : "不是普通工作表") : "已取得工作表"));
+                if (worksheet == null) throw new InvalidDataException("PCI 模板的 Sheet1 不是普通工作表。");
+
+                if (_Setting.PartType == 0)
+                    WritePCI2Xls(worksheet, prjinfo, prjdir, _RoadPart, _RoadDisList, _MarkVal, trace);
+                else if (_Setting.PartType == 1)
+                    WritePCI2Xls_Dmi(worksheet, prjinfo, prjdir, _RoadPart, _RoadDisList, _MarkVal, trace);
+                else throw new InvalidDataException("不支持当前 PCI 分段方式。");
+
+                trace?.Invoke("保存报表：" + destxls);
+                workbook.SaveAs(destxls, AccessMode: MSExcel.XlSaveAsAccessMode.xlNoChange);
+            }
+            finally
+            {
+                if (workbook != null)
+                {
+                    try { workbook.Close(false); }
+                    catch (Exception ex) { trace?.Invoke("关闭工作簿失败：" + ex); }
+                }
+            }
+        }
+
         private static void WritePCI2Xls(MSExcel.Worksheet worksheet, ProjectInfo prjinfo, DirectoryInfo prjdir,
-            List<MilePart> roadpart, Disease[] arrdis, string[] MarkVal)
+            List<MilePart> roadpart, Disease[] arrdis, string[] MarkVal, Action<string> trace)
         {
             string errlog = prjdir.FullName + "\\errlog.txt";
             MSExcel.Range destrange;
+            trace?.Invoke("计算 PCI 明细");
             int len = roadpart.Count - 1, dlen = arrdis.Length;
             object[,] vallist = new object[len, 8];
 
@@ -2328,14 +2391,18 @@ namespace XRDataProcess
                 vallist[i, 6] = roadpart[i].degreestr;
                 vallist[i, 7] = MarkVal[i];
             }
+            trace?.Invoke("写入 PCI 明细：" + len + " 行");
             destrange = worksheet.get_Range(String.Format("A3:H{0}", len + 2));
             destrange.Value2 = vallist;
+            trace?.Invoke("写入 PCI 统计");
             WritePCIStatistics(worksheet);
+            trace?.Invoke("设置表格边框");
             destrange = worksheet.get_Range(String.Format("A1:H{0}", len + 2));
             GlobalExcel.SetBorderLine(destrange, 53);
 
             if (_Setting.IsExcelSort)
             {
+                trace?.Invoke("排序 PCI 报表");
                 GlobalExcel.Reflection(worksheet, 3, 1, 8, true);
                 GlobalExcel.Reflection(worksheet, 3, 1, 2, false);
             }
@@ -2356,10 +2423,11 @@ namespace XRDataProcess
             _Worksheet.Cells[2, 9] = "=CONCATENATE(\"沥青路面PCI评价等级“A”率占路段总数\",ROUND(P4,4)*100,\"%，“B”率占路段总数\",ROUND(Q4,4)*100,\"%，“C”率占路段总数\",ROUND(R4,4)*100,\"%，“D”率占路段总数\",ROUND(S4,4)*100,\"%。\")";
         }
         private static void WritePCI2Xls_Dmi(MSExcel.Worksheet worksheet, ProjectInfo prjinfo, DirectoryInfo prjdir,
-            List<MilePart> roadpart, Disease[] arrdis, string[] MarkVal)
+            List<MilePart> roadpart, Disease[] arrdis, string[] MarkVal, Action<string> trace)
         {
             string errlog = prjdir.FullName + "\\errlog.txt";
             MSExcel.Range destrange;
+            trace?.Invoke("计算 PCI 明细");
             int len = roadpart.Count - 1, dlen = arrdis.Length;
             object[,] vallist = new object[len, 8];
 
@@ -2405,14 +2473,18 @@ namespace XRDataProcess
                 vallist[i, 6] = roadpart[i].degreestr;
                 vallist[i, 7] = MarkVal[i];
             }
+            trace?.Invoke("写入 PCI 明细：" + len + " 行");
             destrange = worksheet.get_Range(String.Format("A3:H{0}", len + 2));
             destrange.Value2 = vallist;
+            trace?.Invoke("写入 PCI 统计");
             WritePCIStatistics(worksheet);
+            trace?.Invoke("设置表格边框");
             destrange = worksheet.get_Range(String.Format("A1:H{0}", len + 2));
             GlobalExcel.SetBorderLine(destrange, 53);
 
             if (_Setting.IsExcelSort)
             {
+                trace?.Invoke("排序 PCI 报表");
                 GlobalExcel.Reflection(worksheet, 3, 1, 8, true);
                 GlobalExcel.Reflection(worksheet, 3, 1, 2, false);
             }

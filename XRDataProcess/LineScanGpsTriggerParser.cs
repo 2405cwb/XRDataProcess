@@ -16,8 +16,11 @@ namespace XRDataProcess
 
         private static bool IsRecord(string line)
         {
-            return !string.IsNullOrEmpty(line) && line.Length > 1 && line[0] == '%' &&
-                line[1] >= '0' && line[1] <= '9';
+            if (string.IsNullOrEmpty(line)) return false;
+            int start = line[0] == '%' ? 1 : 0;
+            int comma = line.IndexOf(',');
+            int end = comma < 0 ? line.Length : comma;
+            return end > start && IsDigits(line.Substring(start, end - start).Trim());
         }
 
         private static bool IsDigits(string value, int length = 0)
@@ -53,15 +56,17 @@ namespace XRDataProcess
                     continue;
                 }
                 string[] fields = line.Split(',');
+                for (int i = 0; i < fields.Length; i++) fields[i] = fields[i].Trim();
+                string frame = fields[0].TrimStart('%').Trim();
                 long index;
                 long encoder;
                 DateTime utc;
-                if (fields.Length != 7 || !IsDigits(fields[0].Substring(1)) ||
-                    !long.TryParse(fields[0].Substring(1), NumberStyles.None, CultureInfo.InvariantCulture, out index) || index < 1 ||
-                    !IsDigits(fields[1], 8) || !IsDigits(fields[2], 6) ||
-                    !IsDigits(fields[3], 3) || !IsDigits(fields[4], 3) || !IsDigits(fields[5]) ||
+                if ((fields.Length != 6 && fields.Length != 7) ||
+                    !long.TryParse(frame, NumberStyles.None, CultureInfo.InvariantCulture, out index) || index < 1 ||
+                    !IsDigits(fields[1], 8) || !IsDigits(fields[2], 6) || fields[3].Length > 3 || fields[4].Length > 3 ||
+                    !IsDigits(fields[3]) || !IsDigits(fields[4]) || !IsDigits(fields[5]) ||
                     !long.TryParse(fields[5], NumberStyles.None, CultureInfo.InvariantCulture, out encoder) ||
-                    !DateTime.TryParseExact(fields[1] + fields[2] + fields[3] + fields[4], "yyyyMMddHHmmssffffff",
+                    !DateTime.TryParseExact(fields[1] + fields[2] + fields[3].PadLeft(3, '0') + fields[4].PadLeft(3, '0'), "yyyyMMddHHmmssffffff",
                         CultureInfo.InvariantCulture, DateTimeStyles.None, out utc))
                 {
                     error = string.Format("线阵触发记录格式错误，第 {0} 行。", row + 1);

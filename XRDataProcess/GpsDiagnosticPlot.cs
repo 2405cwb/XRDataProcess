@@ -1,0 +1,206 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace XRDataProcess
+{
+    internal sealed class GpsDiagnosticPlot : Control
+    {
+        private static readonly Color[] Colors = { Color.RoyalBlue, Color.SeaGreen, Color.DarkOrange,
+            Color.MediumVioletRed, Color.DarkCyan, Color.MediumPurple, Color.Brown, Color.SlateGray };
+        private IList<GpsDiagnosticTrack> tracks = Array.Empty<GpsDiagnosticTrack>();
+        private double centerX, centerY, scaleX = 1, scaleY = 1, longitudeScale = 1;
+        private int mode;
+        private DateTime origin;
+        private Point down, last;
+        private GpsDiagnosticPoint selection;
+        public event Action<GpsDiagnosticTrack, GpsDiagnosticPoint> PointSelected;
+
+        public GpsDiagnosticPlot()
+        {
+            DoubleBuffered = true;
+            BackColor = Color.FromArgb(247, 250, 253);
+        }
+
+        public static Color TrackColor(int index) => Colors[index % Colors.Length];
+
+        public void SetTracks(IList<GpsDiagnosticTrack> visible, int view)
+        {
+            tracks = visible;
+            mode = view;
+            Fit();
+        }
+
+        public void Fit()
+        {
+            var starts = tracks.Where(t => t.Start?.HasTime == true).Select(t => t.Start).ToList();
+            origin = starts.Count == 0 ? DateTime.MinValue : starts.Min(p => p.Time);
+            longitudeScale = starts.Count == 0 ? 1 : Math.Max(0.01, Math.Cos(starts[0].Lat * Math.PI / 180));
+            double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+            foreach (var track in tracks)
+                foreach (var p in track.Points)
+                {
+                    if (!Coordinates(p, out double x, out double y)) continue;
+                    minX = Math.Min(x, minX);
+                    maxX = Math.Max(x, maxX);
+                    minY = Math.Min(y, minY);
+                    maxY = Math.Max(y, maxY);
+                }
+            if (!double.IsInfinity(minX))
+            {
+                centerX = (minX + maxX) / 2;
+                centerY = (minY + maxY) / 2;
+                double pad = mode == 0 ? 0.00005 : 1;
+                scaleX = Math.Max(1, Width - 80) / Math.Max(pad, maxX - minX);
+                scaleY = Math.Max(1, Height - 80) / Math.Max(pad, maxY - minY);
+                if (mode == 0) scaleX = scaleY = Math.Min(scaleX, scaleY);
+            }
+            Invalidate();
+        }
+
+        public void Locate(GpsDiagnosticPoint point)
+        {
+            selection = point;
+            if (point != null && point.HasPosition && Coordinates(point, out double x, out double y))
+            {
+                centerX = x;
+                centerY = y;
+            }
+            Invalidate();
+        }
+
+        private bool Coordinates(GpsDiagnosticPoint point, out double x, out double y)
+        {
+            switch (mode)
+            {
+                case 1: x = (point.Time - origin).TotalSeconds; y = point.Distance; return point.HasTime;
+                case 2: x = point.Dmi ?? 0; y = point.Distance - x; return point.Dmi.HasValue;
+                case 3: x = (point.Time - origin).TotalSeconds; y = point.Interval ?? 0; return point.Interval.HasValue;
+                case 4: x = (point.Time - origin).TotalSeconds; y = point.Speed ?? 0; return point.Speed.HasValue;
+                default: x = point.Lon * longitudeScale; y = point.Lat; return true;
+            }
+        }
+
+        private PointF Screen(double x, double y) => new PointF(
+            (float)((x - centerX) * scaleX + Width / 2.0), (float)(Height / 2.0 - (y - centerY) * scaleY));
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var grid = new Pen(Color.FromArgb(222, 230, 238)))
+            {
+                for (int i = 1; i < 8; i++)
+                {
+                    int x = Width * i / 8;
+                    int y = Height * i / 8;
+                    e.Graphics.DrawLine(grid, x, 0, x, Height);
+                    e.Graphics.DrawLine(grid, 0, y, Width, y);
+                }
+            }
+            for (int t = 0; t < tracks.Count; t++)
+            {
+                var track = tracks[t];
+                Color color = track.DisplayColor;
+                using (var pen = new Pen(color, 2))
+                using (var brush = new SolidBrush(color))
+                {
+                    PointF? previous = null;
+                    PointF? lastPainted = null;
+                    foreach (var point in track.Points)
+                    {
+                        if (!Coordinates(point, out double x, out double y)) continue;
+                        PointF next = Screen(x, y);
+                        if (!previous.HasValue || point.BreakBefore)
+                        {
+                            e.Graphics.FillEllipse(brush, next.X - 2, next.Y - 2, 4, 4);
+                            lastPainted = next;
+                        }
+                        else if (Math.Abs(next.X - lastPainted.Value.X) + Math.Abs(next.Y - lastPainted.Value.Y) >= 1 || point == track.End)
+                        {
+                            e.Graphics.DrawLine(pen, lastPainted.Value, next);
+                            lastPainted = next;
+                        }
+                        previous = next;
+                    }
+                    if (track.End != null && previous.HasValue)
+                        e.Graphics.DrawRectangle(pen, previous.Value.X - 3, previous.Value.Y - 3, 6, 6);
+                }
+            }
+            if (selection != null && selection.HasPosition && Coordinates(selection, out double sx, out double sy))
+            {
+                PointF p = Screen(sx, sy);
+                using (var pen = new Pen(Color.Firebrick, 2))
+                    e.Graphics.DrawEllipse(pen, p.X - 6, p.Y - 6, 12, 12);
+            }
+            string label = mode switch
+            {
+                1 => "UTC 相对时间 (s) / 连续累计距离 (m)",
+                2 => "编码器里程 (m) / 累计距离差 (m)",
+                3 => "UTC 相对时间 (s) / 采样间隔 (s)",
+                4 => "UTC 相对时间 (s) / 相邻定位速度 (km/h)",
+                _ => "经纬度轨迹  ·  北 ↑"
+            };
+            e.Graphics.DrawString(label, Font, Brushes.DimGray, 8, 8);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            Focus();
+            down = last = e.Location;
+            Capture = e.Button == MouseButtons.Left;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!Capture || e.Button != MouseButtons.Left) return;
+            centerX -= (e.X - last.X) / scaleX;
+            centerY += (e.Y - last.Y) / scaleY;
+            last = e.Location;
+            Invalidate();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            Capture = false;
+            if (e.Button != MouseButtons.Left || Math.Abs(down.X - e.X) + Math.Abs(down.Y - e.Y) > 4) return;
+            double best = 100;
+            GpsDiagnosticTrack selectedTrack = null;
+            GpsDiagnosticPoint selected = null;
+            foreach (var track in tracks)
+                foreach (var point in track.Points)
+                {
+                    if (!Coordinates(point, out double x, out double y)) continue;
+                    PointF p = Screen(x, y);
+                    double distance = (p.X - e.X) * (p.X - e.X) + (p.Y - e.Y) * (p.Y - e.Y);
+                    if (distance >= best) continue;
+                    best = distance;
+                    selectedTrack = track;
+                    selected = point;
+                }
+            selection = selected;
+            Invalidate();
+            if (selected != null) PointSelected?.Invoke(selectedTrack, selected);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            double factor = Math.Pow(1.2, e.Delta / 120.0);
+            if (scaleX * factor < 0.000001 || scaleX * factor > 1e10 || scaleY * factor < 0.000001 || scaleY * factor > 1e10) return;
+            double dx = e.X - Width / 2.0, dy = Height / 2.0 - e.Y;
+            centerX += dx / scaleX * (1 - 1 / factor);
+            centerY += dy / scaleY * (1 - 1 / factor);
+            scaleX *= factor;
+            scaleY *= factor;
+            Invalidate();
+        }
+    }
+}

@@ -44,7 +44,6 @@
             this.checkBox6 = new System.Windows.Forms.CheckBox();
             this.comboBox2 = new System.Windows.Forms.ComboBox();
             this.comboBox3 = new System.Windows.Forms.ComboBox();
-            this.button_SetExcelMile = new System.Windows.Forms.Button();
             this.checkBox8 = new System.Windows.Forms.CheckBox();
             this.tableLayoutPanel1.SuspendLayout();
             this.SuspendLayout();
@@ -142,8 +141,8 @@
             this.tableLayoutPanel1.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50.37407F));
             this.tableLayoutPanel1.Controls.Add(this.checkBox7, 0, 0);
             this.tableLayoutPanel1.Controls.Add(this.comboBox_rut, 1, 1);
-            this.tableLayoutPanel1.Controls.Add(this.button_yes, 0, 9);
-            this.tableLayoutPanel1.Controls.Add(this.button_no, 1, 9);
+            this.tableLayoutPanel1.Controls.Add(this.button_yes, 0, 8);
+            this.tableLayoutPanel1.Controls.Add(this.button_no, 1, 8);
             this.tableLayoutPanel1.Controls.Add(this.label1, 1, 0);
             this.tableLayoutPanel1.Controls.Add(this.checkBox1, 0, 1);
             this.tableLayoutPanel1.Controls.Add(this.checkBox2, 0, 2);
@@ -154,13 +153,12 @@
             this.tableLayoutPanel1.Controls.Add(this.checkBox6, 0, 6);
             this.tableLayoutPanel1.Controls.Add(this.comboBox2, 1, 5);
             this.tableLayoutPanel1.Controls.Add(this.comboBox3, 1, 6);
-            this.tableLayoutPanel1.Controls.Add(this.button_SetExcelMile, 0, 8);
             this.tableLayoutPanel1.Controls.Add(this.checkBox8, 0, 7);
             this.tableLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tableLayoutPanel1.Location = new System.Drawing.Point(0, 0);
             this.tableLayoutPanel1.Margin = new System.Windows.Forms.Padding(4);
             this.tableLayoutPanel1.Name = "tableLayoutPanel1";
-            this.tableLayoutPanel1.RowCount = 10;
+            this.tableLayoutPanel1.RowCount = 9;
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 10.07014F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 10.07014F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 10.07014F));
@@ -169,7 +167,6 @@
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 10.07014F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 10.07014F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 10.07014F));
-            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 6.293839F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 13.14501F));
             this.tableLayoutPanel1.Size = new System.Drawing.Size(606, 692);
             this.tableLayoutPanel1.TabIndex = 4;
@@ -292,20 +289,6 @@
             this.comboBox3.Tag = "5";
             this.comboBox3.Text = "10";
             // 
-            // button_SetExcelMile
-            // 
-            this.tableLayoutPanel1.SetColumnSpan(this.button_SetExcelMile, 2);
-            this.button_SetExcelMile.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.button_SetExcelMile.Location = new System.Drawing.Point(4, 556);
-            this.button_SetExcelMile.Margin = new System.Windows.Forms.Padding(4);
-            this.button_SetExcelMile.Name = "button_SetExcelMile";
-            this.button_SetExcelMile.Size = new System.Drawing.Size(598, 35);
-            this.button_SetExcelMile.TabIndex = 24;
-            this.button_SetExcelMile.Tag = "-1";
-            this.button_SetExcelMile.Text = "分段出表(灰:分段未生效 绿:分段生效)";
-            this.button_SetExcelMile.UseVisualStyleBackColor = true;
-            this.button_SetExcelMile.Click += new System.EventHandler(this.button1_Click);
-            // 
             // checkBox8
             // 
             this.checkBox8.AutoSize = true;
@@ -357,7 +340,6 @@
         private System.Windows.Forms.CheckBox checkBox6;
         private System.Windows.Forms.ComboBox comboBox2;
         private System.Windows.Forms.ComboBox comboBox3;
-        private System.Windows.Forms.Button button_SetExcelMile;
         private System.Windows.Forms.CheckBox checkBox8;
     }
 }

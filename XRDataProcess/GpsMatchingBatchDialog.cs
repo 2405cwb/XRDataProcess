@@ -8,6 +8,22 @@ using System.Windows.Forms;
 
 namespace XRDataProcess
 {
+    internal sealed class GpsMatchingRound
+    {
+        public string Source;
+        public string Path;
+        public bool SyncReady;
+        public readonly List<string> Notes = new List<string>();
+        public readonly List<GpsMatchingAttempt> Attempts = new List<GpsMatchingAttempt>();
+    }
+
+    internal sealed class GpsMatchingAttempt
+    {
+        public string Source;
+        public bool HasEmergencyCandidate;
+        public readonly List<string> Notes = new List<string>();
+    }
+
     public sealed class GpsMatchingResult
     {
         public string ProjectPath { get; set; }
@@ -19,15 +35,70 @@ namespace XRDataProcess
         internal bool TimeMismatchDetected { get; set; }
         public bool EmergencyUsed { get; set; }
         public List<string> Details { get; private set; } = new List<string>();
+        internal readonly List<GpsMatchingRound> Rounds = new List<GpsMatchingRound>();
+        internal List<string> AttemptNotes;
+        internal GpsMatchingAttempt SelectedAttempt;
+        internal int MatchedRows;
+        internal string LengthCheck;
+        internal string LengthScope;
+        internal int SelectedRound => Rounds.FindIndex(round => round.Attempts.Contains(SelectedAttempt)) + 1;
+        internal bool NeedsAttention => !Success || EmergencyUsed || Details.Count > 0;
+
         public string Status => NotStarted ? "未处理" : EmergencyUsed && Success ? "成功（应急估算）" : EmergencyPlan != null ? "待确认应急恢复" : Success ? (Details.Count > 0 ? "成功（有提示）" : "成功") : "失败";
         public string Summary => NotStarted ? "用户停止批处理，该工程未开始。" :
-            Success ? string.Format("同步来源：{0}；GPS 来源：{1}{2}", SyncSource, GpsSource,
-                Details.Count > 0 ? "。请查看详情中的提示。" : "。") :
+            Success || EmergencyPlan != null ? string.Format("{0}同步：{1}；GPS：{2}",
+                SelectedRound > 0 ? string.Format("第 {0} 轮 · ", SelectedRound) : "", SyncSource, GpsSource) :
             Details.Count > 0 ? Details[Details.Count - 1] : "匹配未成功，请检查工程数据。";
 
         public void AddDetail(string text)
         {
-            if (!string.IsNullOrWhiteSpace(text) && !Details.Contains(text)) Details.Add(text);
+            var notes = AttemptNotes ?? Details;
+            if (!string.IsNullOrWhiteSpace(text) && !notes.Contains(text)) notes.Add(text);
+        }
+
+        internal IEnumerable<string> ProcessLines()
+        {
+            string selectedState = Success ? (EmergencyUsed ? "已采用（应急估算）" : "已采用") :
+                EmergencyPlan != null ? "待确认应急恢复" :
+                SelectedAttempt != null && SelectedAttempt.HasEmergencyCandidate ? "应急候选，未采用" : "未采用";
+            for (int i = 0; i < Rounds.Count; i++)
+            {
+                var round = Rounds[i];
+                yield return string.Format("第 {0} 轮 · {1} · {2}", i + 1, round.Source,
+                    round.Attempts.Contains(SelectedAttempt) ? selectedState : round.SyncReady ? "未采用" : "同步读取失败");
+                yield return "  同步记录：" + round.Path;
+                foreach (string note in round.Notes) yield return "  " + note;
+                for (int j = 0; j < round.Attempts.Count; j++)
+                {
+                    var attempt = round.Attempts[j];
+                    yield return string.Format("  GPS {0}：{1} · {2}", j + 1, attempt.Source,
+                        attempt == SelectedAttempt ? selectedState :
+                        attempt.HasEmergencyCandidate ? "应急候选，未采用" : "未通过");
+                    foreach (string note in attempt.Notes) yield return "    " + note;
+                    if (Success && !EmergencyUsed && attempt == SelectedAttempt && LengthCheck != null)
+                    {
+                        yield return "    长度校验：" + LengthCheck;
+                        if (LengthScope != null) yield return "    " + LengthScope;
+                    }
+                }
+                yield return "";
+            }
+        }
+
+        internal string Format(bool includeProcess)
+        {
+            var lines = new List<string> { "[" + Status + "] " + ProjectPath };
+            if (Success || EmergencyPlan != null || Details.Count == 0) lines.Add(Summary);
+            if (Success && MatchedRows > 0) lines.Add(string.Format("匹配记录：{0} 条", MatchedRows));
+            if (Success && LengthCheck != null) lines.Add("长度校验：" + LengthCheck);
+            lines.AddRange(Details);
+            if (includeProcess && Rounds.Count > 0)
+            {
+                lines.Add("");
+                lines.Add("匹配过程");
+                lines.AddRange(ProcessLines());
+            }
+            return string.Join("\r\n", lines).TrimEnd();
         }
     }
 
@@ -40,14 +111,17 @@ namespace XRDataProcess
         private readonly ProgressBar progress = new ProgressBar();
         private readonly DataGridView grid = new DataGridView();
         private readonly TextBox details = new TextBox();
+        private readonly CheckBox showProcess = new CheckBox { Text = "显示匹配过程", AutoSize = true, Enabled = false };
         private readonly CheckBox problemsOnly = new CheckBox();
         private readonly Button stop = new Button();
         private readonly Button export = new Button();
         private readonly Button copy = new Button();
-        private bool running = true;
+        private readonly Button start = new Button { Text = "开始匹配", AutoSize = true };
+        private readonly Button diagnostics = new Button { Text = "轨迹诊断", AutoSize = true };
+        private bool running;
         private bool stopRequested;
 
-        public GpsMatchingBatchDialog(IEnumerable<SingleProject> source)
+        public GpsMatchingBatchDialog(IEnumerable<SingleProject> source, SingleProject selectedProject)
         {
             projects = source.ToList();
             Text = "GPS 桩号批量匹配";
@@ -57,10 +131,10 @@ namespace XRDataProcess
             Size = new Size(1100, 760);
             Font = new Font("Microsoft YaHei UI", 9F);
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 60));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
             summary.Dock = DockStyle.Fill;
             summary.AutoEllipsis = true;
@@ -83,10 +157,10 @@ namespace XRDataProcess
             details.Dock = DockStyle.Fill;
             details.Multiline = true;
             details.ReadOnly = true;
-            details.ScrollBars = ScrollBars.Both;
-            details.WordWrap = false;
+            details.ScrollBars = ScrollBars.Vertical;
+            details.WordWrap = true;
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
-            stop.Text = "停止后续工程";
+            stop.Text = "关闭";
             stop.AutoSize = true;
             stop.Click += StopClick;
             export.Text = "导出全部结果";
@@ -101,23 +175,58 @@ namespace XRDataProcess
             problemsOnly.AutoSize = true;
             problemsOnly.Margin = new Padding(12, 7, 12, 0);
             problemsOnly.CheckedChanged += FilterChanged;
+            start.Click += RunBatch;
+            diagnostics.Click += (_, __) =>
+            {
+                if (running || !(grid.CurrentRow?.Tag is GpsMatchingResult selected)) return;
+                var project = projects.First(p => p._DataDir.FullName == selected.ProjectPath);
+                try
+                {
+                    using (var dialog = new GpsDiagnosticsDialog(project)) dialog.ShowDialog(this);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "无法打开轨迹诊断：" + ex.Message, "GPS 轨迹诊断");
+                }
+            };
             buttons.Controls.Add(stop);
+            buttons.Controls.Add(start);
+            buttons.Controls.Add(diagnostics);
             buttons.Controls.Add(export);
             buttons.Controls.Add(copy);
             buttons.Controls.Add(problemsOnly);
             layout.Controls.Add(summary, 0, 0);
             layout.Controls.Add(progress, 0, 1);
             layout.Controls.Add(grid, 0, 2);
-            layout.Controls.Add(details, 0, 3);
+            var resultPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
+            resultPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            resultPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            resultPanel.Controls.Add(showProcess, 0, 0);
+            resultPanel.Controls.Add(details, 0, 1);
+            showProcess.CheckedChanged += (_, __) => ShowSelectedResult();
+            layout.Controls.Add(resultPanel, 0, 3);
             layout.Controls.Add(buttons, 0, 4);
             Controls.Add(layout);
             grid.SelectionChanged += SelectionChanged;
-            Shown += RunBatch;
+            foreach (var project in projects)
+            {
+                AddRow(new GpsMatchingResult { ProjectPath = project._DataDir.FullName, NotStarted = true });
+                if (project == selectedProject)
+                    grid.CurrentCell = grid.Rows[grid.Rows.Count - 1].Cells[0];
+            }
+            UpdateSummary(0, "请选择工程或开始匹配。");
             FormClosing += ClosingBatch;
         }
 
         private async void RunBatch(object sender, EventArgs e)
         {
+            if (running) return;
+            running = true;
+            start.Enabled = false;
+            diagnostics.Enabled = false;
+            problemsOnly.Enabled = false;
+            stop.Text = "停止后续工程";
+            grid.Rows.Clear();
             int completed = 0;
             try
             {
@@ -159,7 +268,12 @@ namespace XRDataProcess
                         + "这是应急方案，定位存在估算误差。完成后请核对图像与轨迹，并联系售后检查设备授时模块。\r\n原始 trigger 和 GPS 文件不修改。",
                         "确认应急恢复", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
                     // 应急阶段结果已显示在表格中，暂禁用选择/筛选，避免后台更新详情时并发枚举。
-                    if (approved) { grid.Enabled = false; problemsOnly.Enabled = false; }
+                    if (approved)
+                    {
+                        grid.Enabled = false;
+                        problemsOnly.Enabled = false;
+                        showProcess.Enabled = false;
+                    }
                     foreach (var candidate in candidates)
                     {
                         if (!approved || stopRequested)
@@ -179,22 +293,24 @@ namespace XRDataProcess
             finally
             {
                 running = false;
+                diagnostics.Enabled = true;
                 grid.Enabled = true;
                 problemsOnly.Enabled = true;
+                ShowSelectedResult();
                 stop.Text = "关闭";
                 stop.Enabled = true;
                 export.Enabled = true;
                 copy.Enabled = true;
                 Text = "GPS 桩号匹配结果";
                 UpdateSummary(completed, stopRequested ? "批处理已停止。" : "批处理结束。");
-                problemsOnly.Checked = results.Any(r => !r.Success || r.Details.Count > 0);
+                problemsOnly.Checked = false;
             }
         }
 
         private void AddResult(GpsMatchingResult result)
         {
             results.Add(result);
-            if (!problemsOnly.Checked || !result.Success || result.Details.Count > 0) AddRow(result);
+            if (!problemsOnly.Checked || result.NeedsAttention) AddRow(result);
         }
 
         private void AddRow(GpsMatchingResult result)
@@ -202,41 +318,46 @@ namespace XRDataProcess
             int index = grid.Rows.Add(result.Status, Path.GetFileName(result.ProjectPath), result.Summary);
             grid.Rows[index].Tag = result;
             grid.Rows[index].DefaultCellStyle.ForeColor = result.NotStarted ? Color.Gray :
-                !result.Success ? Color.Firebrick : result.Details.Count > 0 ? Color.DarkOrange : Color.DarkGreen;
+                result.EmergencyPlan != null ? Color.DarkOrange :
+                !result.Success ? Color.Firebrick : result.NeedsAttention ? Color.DarkOrange : Color.DarkGreen;
             if (grid.CurrentRow == grid.Rows[index]) SelectionChanged(this, EventArgs.Empty);
         }
 
         private void UpdateSummary(int completed, string phase)
         {
             summary.Text = string.Format("{0}\r\n已处理 {1}/{2}；成功 {3}（其中有提示 {4}）；失败 {5}；未处理 {6}。",
-                phase, completed, projects.Count, results.Count(r => r.Success), results.Count(r => r.Success && r.Details.Count > 0),
+                phase, completed, projects.Count, results.Count(r => r.Success), results.Count(r => r.Success && r.NeedsAttention),
                 results.Count(r => !r.Success && !r.NotStarted), projects.Count - completed);
         }
 
         private void FilterChanged(object sender, EventArgs e)
         {
+            if (!running && results.Count == 0) return;
             grid.Rows.Clear();
             details.Clear();
             foreach (var result in results)
-                if (!problemsOnly.Checked || !result.Success || result.Details.Count > 0) AddRow(result);
-        }
-
-        private static string FormatResult(GpsMatchingResult result)
-        {
-            return string.Format("[{0}] {1}\r\n{2}\r\n{3}", result.Status, result.ProjectPath, result.Summary,
-                string.Join("\r\n", result.Details.Select((text, i) => (i + 1) + ". " + text)));
+                if (!problemsOnly.Checked || result.NeedsAttention) AddRow(result);
         }
 
         private void SelectionChanged(object sender, EventArgs e)
         {
+            showProcess.Checked = false;
+            ShowSelectedResult();
+        }
+
+        private void ShowSelectedResult()
+        {
             var result = grid.CurrentRow?.Tag as GpsMatchingResult;
-            details.Text = result == null ? "" : FormatResult(result);
+            showProcess.Enabled = grid.Enabled && result != null && result.Rounds.Count > 0;
+            details.Text = result == null ? "" : result.Format(showProcess.Checked);
+            details.SelectionStart = 0;
+            details.ScrollToCaret();
         }
 
         private string ReportText()
         {
             return summary.Text + "\r\n导出时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n\r\n" +
-                string.Join("\r\n\r\n", results.Select(FormatResult));
+                string.Join("\r\n\r\n", results.Select(result => result.Format(true)));
         }
 
         private void CopyClick(object sender, EventArgs e)

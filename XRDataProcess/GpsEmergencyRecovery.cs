@@ -43,9 +43,12 @@ namespace XRDataProcess
         // 全部检验均在确认前只读进行。不满足可靠性条件时，不生成可执行恢复方案。
         public static bool IsTimeMismatch(List<GPSInfo> gps, List<MapGPSMile> sync)
         {
-            return gps.Count > 1 && sync.Count > 1 &&
-                (sync.Max(x => x._gpsinfo._utctime) < gps.Min(x => x._utctime).AddSeconds(-10)
-                || sync.Min(x => x._gpsinfo._utctime) > gps.Max(x => x._utctime).AddSeconds(10));
+            if (gps.Count < 2 || sync.Count < 2) return false;
+
+            // GPS 时间可能用 DateTime.MinValue 表示零点；直接比较间隔，避免移动端点时越界。
+            TimeSpan tolerance = TimeSpan.FromSeconds(10);
+            return gps.Min(x => x._utctime) - sync.Max(x => x._gpsinfo._utctime) > tolerance
+                || sync.Min(x => x._gpsinfo._utctime) - gps.Max(x => x._utctime) > tolerance;
         }
         public static GpsEmergencyPlan Fit(List<GPSInfo> gps, List<MapGPSMile> sync, out string reason)
         {

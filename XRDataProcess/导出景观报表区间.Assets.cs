@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -38,8 +38,8 @@ namespace XRDataProcess
             var content = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             Controls.Remove(tableLayoutPanel1);
             tableLayoutPanel1.Controls.Remove(button_yes); tableLayoutPanel1.Controls.Remove(button_no);
-            tableLayoutPanel1.RowStyles[9].SizeType = SizeType.Absolute; tableLayoutPanel1.RowStyles[9].Height = 0;
-            for (int row = 0; row < 9; row++)
+            tableLayoutPanel1.RowStyles[8].SizeType = SizeType.Absolute; tableLayoutPanel1.RowStyles[8].Height = 0;
+            for (int row = 0; row < 8; row++)
             {
                 tableLayoutPanel1.RowStyles[row].SizeType = SizeType.Absolute;
                 tableLayoutPanel1.RowStyles[row].Height = Math.Max(40, Font.Height + 22);
@@ -57,12 +57,12 @@ namespace XRDataProcess
                 if (e.Row > 0 && e.Row % 2 == 1 && e.Row < tableLayoutPanel1.RowCount - 1)
                     using (var brush = new SolidBrush(Color.FromArgb(245, 247, 248))) e.Graphics.FillRectangle(brush, e.CellBounds);
             };
-            // 指定桩号仍是独立功能，资产分段仅替换评定单元的边界。
             content.Controls.Add(tableLayoutPanel1);
             content.Resize += (s, e) => tableLayoutPanel1.Height = Math.Max(content.ClientSize.Height, (tableLayoutPanel1.RowCount - 1) * (Font.Height + 22));
-            var commands = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = line + 14, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(10, 6, 10, 6) };
-            button_yes.Size = button_no.Size = new Size(110, line);
+            var commands = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = line + 20, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Padding = new Padding(10, 6, 10, 6) };
             button_yes.Dock = button_no.Dock = DockStyle.None;
+            button_yes.Margin = button_no.Margin = new Padding(4, 0, 4, 0);
+            button_yes.Size = button_no.Size = new Size(110, line);
             commands.Controls.Add(button_no); commands.Controls.Add(button_yes);
             Controls.Add(content); Controls.Add(strip); Controls.Add(commands);
             Controls.SetChildIndex(content, 0); Controls.SetChildIndex(strip, 1); Controls.SetChildIndex(commands, 2);
@@ -73,9 +73,7 @@ namespace XRDataProcess
             catch (Exception ex) { assetLoadError = ex.Message; }
             assetMode.SelectedIndexChanged += (s, e) =>
             {
-                button_SetExcelMile.Enabled = !UsesAssetSegmentation;
                 foreach (var combo in tableLayoutPanel1.Controls.OfType<ComboBox>()) combo.Enabled = !UsesAssetSegmentation;
-                if (UsesAssetSegmentation) { needSub = false; subData = null; setSubBtnColor(false); }
                 RefreshAssetSummary();
             };
             manage.Click += (s, e) =>
@@ -93,7 +91,9 @@ namespace XRDataProcess
         {
             int bands = Controls.Cast<Control>().Where(c => c.Dock == DockStyle.Top || c.Dock == DockStyle.Bottom).Sum(c => c.Height);
             int rows = (tableLayoutPanel1.RowCount - 1) * Math.Max(40, Font.Height + 22);
-            ClientSize = new Size(ClientSize.Width, Math.Min(Screen.FromControl(this).WorkingArea.Height - 100, bands + rows));
+            int nonClientHeight = Height - ClientRectangle.Height;
+            int targetHeight = Math.Min(Screen.FromControl(this).WorkingArea.Height - 100, bands + rows + nonClientHeight);
+            Height = Math.Max(MinimumSize.Height, targetHeight);
         }
         private void RefreshAssetSummary()
         {

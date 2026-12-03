@@ -141,6 +141,43 @@ try {
     $row = ([IO.File]::ReadAllLines($file.FullName)[1]).Split(',')
     Assert ($row[4] -eq '1.84' -and $row[2] -eq '5.75') ('DR-only export failed: ' + ($row -join ','))
     Assert ($settings.zcSplit -and $settings.hefeiOutExcel2) 'Asset options not restored after successful export'
+    $legacyPath = Join-Path $temp 'legacy.ini'
+    $controlPath = Join-Path $temp 'control.ini'
+    if ($env:XR_GJ_LEGACY_INI) { [IO.File]::Copy((Resolve-Path -LiteralPath $env:XR_GJ_LEGACY_INI).Path, $legacyPath) }
+    else { [IO.File]::WriteAllLines($legacyPath, @('[UI]', 'ParmStyle=3', 'SelectDrawDis=1', 'NeedSub=True', 'SubData=1000,1004')) }
+    [IO.File]::Copy($legacyPath, $controlPath)
+    $readIni = $settingsType.GetMethod('ReadIniSettings', $flags)
+    $iniType = $readIni.GetParameters()[0].ParameterType
+    $iniConstructor = $iniType.GetConstructor([type[]]@([string]))
+    $controlIni = $iniConstructor.Invoke([object[]]@([string]$controlPath))
+    $legacyIni = $iniConstructor.Invoke([object[]]@([string]$legacyPath))
+    Assert ($legacyIni.ReadBool('UI', 'NeedSub', $false)) 'Fixture must enable the removed range option'
+    $controlIni.WriteBool('UI', 'NeedSub', $false)
+    $controlIni.WriteString('UI', 'SubData', '')
+    $snapshot = @{}
+    foreach ($field in $settingsType.GetFields([Reflection.BindingFlags]'Instance,Public,NonPublic')) {
+        $snapshot[$field] = $field.GetValue($settings)
+    }
+    $results = @()
+    try {
+        foreach ($ini in @($controlIni, $legacyIni)) {
+            $readIni.Invoke($settings, @($ini.PSObject.BaseObject)) | Out-Null
+            Assert ($settings.ParmStyle.ToString() -eq 'DegreeRoad2018' -and $settings.SelectDrawDis -eq 1) 'Expected 2018 small-frame config'
+            $types.GetMethod('LoadAutoDectRoadDisParm').Invoke($null,@()) | Out-Null
+            $a.GetType('XRDataProcess.MyExcelDegreeSmall2018', $true).GetMethod('LoadXlsParm').Invoke($null,@()) | Out-Null
+            $target = Join-Path $temp ('degree2018-' + $results.Count)
+            $singleType.GetMethod('ExportSelectedGj',$flags).Invoke($single,@([string]$target,'C078422823A',$selection.PSObject.BaseObject)) | Out-Null
+            $actual = Get-ChildItem (Join-Path $target 'DR') -File | Select-Object -First 1
+            Assert ($actual.Name -ceq 'C078422823A-DR-0.000-0.010-20230424161550.txt') 'Unexpected uphill 2018 small-frame standard DR name'
+            $results += [IO.File]::ReadAllText($actual.FullName)
+            Assert ($project._StartMile -eq 0 -and $project._EndMile -eq 10) 'Legacy config changed project mileage'
+        }
+        Assert ($results[0] -eq $results[1]) 'Legacy config changed 2018 small-frame national DR'
+    }
+    finally {
+        foreach ($field in $snapshot.Keys) { $field.SetValue($settings, $snapshot[$field]) }
+    }
+    $types.GetMethod('LoadAutoDectRoadDisParm').Invoke($null,@()) | Out-Null
     foreach ($asset in @($false, $true)) {
         foreach ($template in @($false, $true)) {
             SetValue $settings 'zcSplit' $asset
@@ -154,7 +191,7 @@ try {
     }
     SetValue $settings 'zcSplit' $false
     SetValue $settings 'hefeiOutExcel2' $false
-    # 显式选择资产分段时，必须真正使用资产区间，而不是忽略下拉框。
+    # 国检固定使用规范分段，即使工程绑定了资产表、或外层启用了报表资产分段。
     $assetService = $a.GetType('XRDataProcess.AssetLedgerService',$true)
     $assetService.GetField('StorageOverride',$flags).SetValue($null,(Join-Path $temp 'asset-library'))
     [Reflection.Assembly]::LoadFrom((Join-Path $output 'Newtonsoft.Json.dll')) | Out-Null
@@ -172,22 +209,36 @@ try {
     SetValue $project '_DmiMile' $map
     SetValue $project '_D2MScale' ([double[]]@(1,1))
     $assetService.GetMethod('SaveAndBind',$flags).Invoke($null,@($ledger,$projects)) | Out-Null
-    $target = Join-Path $temp 'explicit-assets'
-    $singleType.GetMethod('ExportSelectedGjWithSegmentation',$flags).Invoke($single,@([string]$target,'C078422823A',$selection.PSObject.BaseObject,$true)) | Out-Null
+    [IO.File]::WriteAllLines((Join-Path $temp 'GPS2Mile.txt'), @(
+        '000000000 117.99 34.14 0 0 0',
+        '000001000 117.98 34.15 0 6 6',
+        '000002000 117.97 34.16 0 10 10'
+    ))
+    $selection.Add('LBIFile') | Out-Null
+    $target = Join-Path $temp 'gj-with-bound-assets'
+    $assetScope = $assetService.GetMethod('SegmentationScope',$flags).Invoke($null,@($true))
+    try {
+        $singleType.GetMethod('ExportSelectedGj',$flags).Invoke($single,@([string]$target,'C078422823A',$selection.PSObject.BaseObject)) | Out-Null
+        Assert ($assetService.GetProperty('UsesAssetSegments',$flags).GetValue($null)) 'National conversion changed enclosing report segmentation mode'
+    } finally { $assetScope.Dispose() }
     $actual = Get-ChildItem (Join-Path $target 'DR') -File | Select-Object -First 1
-    Assert ([IO.File]::ReadAllLines($actual.FullName).Length -eq 3) 'Explicit asset selection did not produce two asset intervals'
-    Assert (!$settings.zcSplit -and !$settings.hefeiOutExcel2) 'Explicit asset selection changed saved report settings'
+    Assert ([IO.File]::ReadAllText($actual.FullName) -eq [IO.File]::ReadAllText($file.FullName)) 'Bound asset table changed DR segmentation'
+    $lbi = Get-ChildItem (Join-Path $target 'LBIFile') -File | Select-Object -First 1
+    $lbiMile = @( [IO.File]::ReadAllLines($lbi.FullName) | Select-Object -Skip 1 | ForEach-Object { [double]($_.Split(',')[0]) } )
+    Assert ($lbiMile.Count -eq 2 -and $lbiMile[0] -eq 0 -and $lbiMile[1] -eq 0.01) 'Bound asset boundary leaked into LBI'
+    Assert (!$settings.zcSplit -and !$settings.hefeiOutExcel2) 'National conversion changed saved report settings'
     $formType = $a.GetType('XRDataProcess.toolForms.gjModelSelectForm',$true)
     $form = [Activator]::CreateInstance($formType)
     try {
         $form.Show()
         [Windows.Forms.Application]::DoEvents()
         $checks = $formType.GetField('outputChecks',$flags).GetValue($form)
-        $segmentation = $formType.GetField('segmentation',$flags).GetValue($form)
-        Assert ($segmentation.SelectedIndex -eq 0 -and !$form.UsesAssetSegmentation) 'National conversion must default to independent standard intervals'
-        $segmentation.SelectedIndex = 1
-        Assert $form.UsesAssetSegmentation 'Asset segmentation dropdown not connected'
-        $segmentation.SelectedIndex = 0
+        $basis = $form.Controls.Find('segmentationBasis',$true)
+        Assert ($basis.Count -eq 1 -and $basis[0] -is [Windows.Forms.Label] -and $basis[0].Text -eq '国检规定区间') 'National conversion exposes a selectable segmentation'
+        $oldPreferences = $iniConstructor.Invoke([object[]]@([string](Join-Path $temp 'gj-legacy-preferences.ini')))
+        $oldPreferences.WriteString('GjExport',$settings.ParmStyle.ToString(),("{0}|1|LBIFile" -f [int]$settings.gjStandardNew))
+        $formType.GetMethod('RestorePreferences',$flags).Invoke($form,@($oldPreferences.PSObject.BaseObject)) | Out-Null
+        Assert (!$checks['LBIFile'].Checked -and $basis[0].Text -eq '国检规定区间') 'Legacy preference did not preserve selections with fixed standard segmentation'
         Assert (@($checks.Values | Where-Object {$_.Visible}).Count -eq 4) 'Rural output options incorrect'
         $combo = $formType.GetField('comboBoxEdit1',$flags).GetValue($form)
         Assert ($combo.Properties.Items.Count -eq 2) 'Rural 2026 mode should not be offered'
@@ -209,6 +260,11 @@ try {
     $types.GetMethod('LoadAutoDectRoadDisParm').Invoke($null,@()) | Out-Null
     $degreeReport = $a.GetType('XRDataProcess.MyExcelDegreeSmall2018',$true)
     $degreeReport.GetMethod('LoadXlsParm').Invoke($null,@()) | Out-Null
+    $template = Join-Path $output '报表模板/国检转换2025/通用性模板导出.txt'
+    $titles = $a.GetType('XRDataProcess.GJTitles',$true)
+    $templateLines = New-Object 'System.Collections.Generic.List[string]'
+    $templateLines.AddRange([IO.File]::ReadAllLines($template))
+    $titles.GetMethod('SetPara',$flags).Invoke($null,[object[]]@(,$templateLines.PSObject.BaseObject)) | Out-Null
     $degreeWriter = $degreeReport.GetMethod('WriteDis_Damage2Xls_gj2023',$flags)
     foreach ($roadKind in @(0,1)) {
         $configured = $types.GetField('roaddis',$flags).GetValue($null)[$roadKind]
@@ -224,14 +280,56 @@ try {
             $sum += 0.2 * $configured[$i].weight
         }
         foreach ($segment in $list) { SetValue $segment 'roadtype' $roadKind }
-        $arguments = [object[]]@([string](Join-Path $temp ('degree-' + $roadKind + '.txt')),$project.PSObject.BaseObject,[IO.DirectoryInfo]$temp,$list.PSObject.BaseObject,$samples,$roadKind,[double]0,[double]0.01)
+        $arguments = [object[]]@([string](Join-Path $temp ('degree-' + $roadKind + '.txt')),$project.PSObject.BaseObject,[IO.DirectoryInfo]$temp,$list.PSObject.BaseObject,$samples,$roadKind,[double]0,[double]0.01,$true)
         $degreeWriter.Invoke($null,$arguments) | Out-Null
-        $columns = ([IO.File]::ReadAllLines($arguments[0])[1]).Split(',')
+        $lines = [IO.File]::ReadAllLines($arguments[0])
+        $columns = $lines[1].Split(',')
+        $header = $lines[0].Split(',')
+        Assert ($header.Length -eq 14 -and $columns.Length -eq $header.Length -and $header[-1] -like '修补*') 'Standard DR header/data column mismatch'
+        $expectedRepair = 0.0
+        foreach ($item in $configured) {
+            if ($item.disname -in '修补.块状','修补.条状') { $expectedRepair += 0.2 * $item.weight }
+        }
+        Assert ([double]$columns[-1] -eq [Math]::Round($expectedRepair,2)) 'Standard DR repair column must sum both weighted areas'
+        $arguments[0] = [string](Join-Path $temp ('degree-legacy-' + $roadKind + '.txt'))
+        $arguments[-1] = $false
+        $degreeWriter.Invoke($null,$arguments) | Out-Null
+        $legacyColumns = ([IO.File]::ReadAllLines($arguments[0])[1]).Split(',')
+        Assert ($legacyColumns.Length -eq 15 -and ($columns[0..12] -join ',') -ceq ($legacyColumns[0..12] -join ',')) 'Legacy DR format or standard non-repair values changed'
         $exportedSum = 0.0
         foreach ($column in $columns[3..($columns.Length-1)]) { $exportedSum += [double]$column }
         Assert ([Math]::Abs($exportedSum-$sum) -lt 0.011) 'Degree-road weighted/merged areas inconsistent'
     }
-    'PASS: weighted area, unchanged DR/raw area, repeated export, missing selected source, settings restoration, DR-only export without IRI/RUT/GPS'
+    # 同一组下行分段走通用与旧版出口，验证命名和修补列的差异。
+    SetValue $project '_Direction' -1
+    $downRows = [Activator]::CreateInstance($list.GetType())
+    foreach ($m in @(12300,12290,12280)) {
+        $segment = [Activator]::CreateInstance($mileType)
+        SetValue $segment 'mile' $m
+        SetValue $segment 'roadtype' ([int]($m -lt 12300))
+        $downRows.Add($segment)
+    }
+    $degreeReport.GetField('_RoadPart',$flags).SetValue($null,$downRows.PSObject.BaseObject)
+    $degreeReport.GetField('_SmallRoadDisList',$flags).SetValue($null,[Array]::CreateInstance($diseaseType,0))
+    [IO.File]::WriteAllLines((Join-Path $temp 'RoadTypeInfo.txt'),@('12.300-12.290km沥青','12.290-12.280km水泥'))
+    $standardDr = [IO.Directory]::CreateDirectory((Join-Path $temp 'degree-dr-standard'))
+    $legacyDr = [IO.Directory]::CreateDirectory((Join-Path $temp 'degree-dr-legacy'))
+    $degreeReport.GetMethod('Convent_DamageStandard',$flags).Invoke($null,@($standardDr.FullName,$project,[IO.DirectoryInfo]$temp,'C078422823B')) | Out-Null
+    $degreeReport.GetMethod('Convent_Damage2023',$flags).Invoke($null,@($legacyDr.FullName,$project,[IO.DirectoryInfo]$temp,[int]10,'C078422823B')) | Out-Null
+    Assert (@(Get-ChildItem -LiteralPath $standardDr.FullName -File).Count -eq 2) 'Expected exactly two standard DR files'
+    foreach ($case in @(
+        @('12.300-12.290','12.290-12.300','标准沥青'),
+        @('12.290-12.280','12.280-12.290','标准水泥')
+    )) {
+        $current = Join-Path $standardDr.FullName ("C078422823B-DR-$($case[0])-20230424161550.txt")
+        $previous = Join-Path $legacyDr.FullName ("C078422823B-DR-$($case[1])-20230424-$($case[2]).txt")
+        Assert ((Test-Path -LiteralPath $current) -and (Test-Path -LiteralPath $previous)) 'Unexpected standard or legacy downhill DR name'
+        Assert ([IO.File]::ReadAllLines($current).Length -gt 1) 'Expected downhill DR data row'
+        $currentColumns = ([IO.File]::ReadAllLines($current)[1]).Split(',')
+        $previousColumns = ([IO.File]::ReadAllLines($previous)[1]).Split(',')
+        Assert ($currentColumns.Length -eq 14 -and $previousColumns.Length -eq 15 -and $currentColumns[-1] -eq '0') 'Unexpected standard or legacy downhill DR column count'
+    }
+    'PASS: weighted area, unchanged DR/raw area, repeated export, isolated report range, settings restoration, DR-only export without IRI/RUT/GPS, standard/legacy DR naming, national export ignores asset segmentation'
 }
 finally {
     # 只删除本次测试创建且已验证位于临时目录下的目录。

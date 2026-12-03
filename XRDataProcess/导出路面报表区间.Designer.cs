@@ -29,7 +29,6 @@
         private void InitializeComponent()
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(导出路面报表区间));
-            this.button_SetExcelMile = new System.Windows.Forms.Button();
             this.comboBox6 = new System.Windows.Forms.ComboBox();
             this.checkBox13 = new System.Windows.Forms.CheckBox();
             this.textBox_DistrictCode = new System.Windows.Forms.TextBox();
@@ -73,21 +72,6 @@
             this.tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
             this.tableLayoutPanel1.SuspendLayout();
             this.SuspendLayout();
-            // 
-            // button_SetExcelMile
-            // 
-            this.button_SetExcelMile.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(235)))), ((int)(((byte)(236)))), ((int)(((byte)(239)))));
-            this.tableLayoutPanel1.SetColumnSpan(this.button_SetExcelMile, 2);
-            this.button_SetExcelMile.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.button_SetExcelMile.Location = new System.Drawing.Point(0, 760);
-            this.button_SetExcelMile.Margin = new System.Windows.Forms.Padding(0);
-            this.button_SetExcelMile.Name = "button_SetExcelMile";
-            this.button_SetExcelMile.Size = new System.Drawing.Size(741, 40);
-            this.button_SetExcelMile.TabIndex = 43;
-            this.button_SetExcelMile.Tag = "-1";
-            this.button_SetExcelMile.Text = "分段出表(灰:分段未生效 绿:分段生效)";
-            this.button_SetExcelMile.UseVisualStyleBackColor = false;
-            this.button_SetExcelMile.Click += new System.EventHandler(this.button_SetExcelMile_Click);
             // 
             // comboBox6
             // 
@@ -402,7 +386,7 @@
             this.button_no.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(235)))), ((int)(((byte)(236)))), ((int)(((byte)(239)))));
             this.button_no.DialogResult = System.Windows.Forms.DialogResult.Cancel;
             this.button_no.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.button_no.Location = new System.Drawing.Point(370, 800);
+            this.button_no.Location = new System.Drawing.Point(370, 760);
             this.button_no.Margin = new System.Windows.Forms.Padding(0);
             this.button_no.Name = "button_no";
             this.button_no.Size = new System.Drawing.Size(371, 58);
@@ -416,7 +400,7 @@
             // 
             this.button_yes.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(235)))), ((int)(((byte)(236)))), ((int)(((byte)(239)))));
             this.button_yes.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.button_yes.Location = new System.Drawing.Point(0, 800);
+            this.button_yes.Location = new System.Drawing.Point(0, 760);
             this.button_yes.Margin = new System.Windows.Forms.Padding(0);
             this.button_yes.Name = "button_yes";
             this.button_yes.Size = new System.Drawing.Size(370, 58);
@@ -750,8 +734,8 @@
             this.tableLayoutPanel1.Controls.Add(this.checkBox3, 0, 3);
             this.tableLayoutPanel1.Controls.Add(this.checkBox8, 0, 7);
             this.tableLayoutPanel1.Controls.Add(this.comboBox1, 1, 7);
-            this.tableLayoutPanel1.Controls.Add(this.button_yes, 0, 20);
-            this.tableLayoutPanel1.Controls.Add(this.button_no, 1, 20);
+            this.tableLayoutPanel1.Controls.Add(this.button_yes, 0, 19);
+            this.tableLayoutPanel1.Controls.Add(this.button_no, 1, 19);
             this.tableLayoutPanel1.Controls.Add(this.textBox_RoadSideType, 1, 15);
             this.tableLayoutPanel1.Controls.Add(this.textBox_DutyUnit, 1, 14);
             this.tableLayoutPanel1.Controls.Add(this.label4, 0, 15);
@@ -772,12 +756,11 @@
             this.tableLayoutPanel1.Controls.Add(this.textBox_DistrictCode, 1, 18);
             this.tableLayoutPanel1.Controls.Add(this.checkBox13, 0, 12);
             this.tableLayoutPanel1.Controls.Add(this.comboBox6, 1, 12);
-            this.tableLayoutPanel1.Controls.Add(this.button_SetExcelMile, 0, 19);
             this.tableLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tableLayoutPanel1.Location = new System.Drawing.Point(0, 0);
             this.tableLayoutPanel1.Margin = new System.Windows.Forms.Padding(4);
             this.tableLayoutPanel1.Name = "tableLayoutPanel1";
-            this.tableLayoutPanel1.RowCount = 21;
+            this.tableLayoutPanel1.RowCount = 20;
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 4.76F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 4.759999F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 4.759999F));
@@ -798,7 +781,6 @@
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 4.759999F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 4.759999F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 4.759999F));
-            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 4.8F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
@@ -819,7 +801,7 @@
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 30F));
-            this.tableLayoutPanel1.Size = new System.Drawing.Size(741, 858);
+            this.tableLayoutPanel1.Size = new System.Drawing.Size(741, 818);
             this.tableLayoutPanel1.TabIndex = 4;
             // 
             // 导出路面报表区间
@@ -829,7 +811,7 @@
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(235)))), ((int)(((byte)(236)))), ((int)(((byte)(239)))));
             this.CancelButton = this.button_no;
-            this.ClientSize = new System.Drawing.Size(741, 858);
+            this.ClientSize = new System.Drawing.Size(741, 818);
             this.Controls.Add(this.tableLayoutPanel1);
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.Margin = new System.Windows.Forms.Padding(4);
@@ -847,7 +829,6 @@
 
         #endregion
 
-        private System.Windows.Forms.Button button_SetExcelMile;
         private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;
         private System.Windows.Forms.ComboBox comboBox5;
         private System.Windows.Forms.CheckBox checkBox12;

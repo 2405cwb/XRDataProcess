@@ -72,7 +72,12 @@ namespace hn
 		void testResample100(const char* strResamplePath);
 
 		bool calcuCelerator(const char * savePath);
+        bool exportInertialSamples(const char* path);
+        bool integrateInertialSamples(const char* source, const char* destination);
+        int integrateInertialArrays(const double* time, const double* distance, const double* acceleration,
+            int count, double* output, int capacity);
 	private:
+        bool buildInertialProfile(std::vector<DAQ_STRUCT_INFO>& samples, std::vector<POSD_RESAMPLE250_INFO>& heights);
 		// DAQ数据解析;
 		bool loadDaqData(std::vector<DAQ_STRUCT_INFO>& vecDaqInfo,std::vector<dmi_speed_type>& vecDmiSpeedInfo);
 		void outAccLPData(std::vector<DAQ_STRUCT_INFO>& vecDaq, std::vector<dmi_speed_type>& speed,int dist);
@@ -93,7 +98,7 @@ namespace hn
 		void calcuIRIMethod(double dIntervel, double DeltLen,std::vector<POSD_RESAMPLE250_INFO>& vecResample250, std::vector<double>& vecIRIResult);
 
 		// 重采样250mm数据;
-		bool resampleIRI250(std::vector<POSD_STRUCT_INFO>& vecMatPos,std::vector<POSD_RESAMPLE250_INFO>& vecResample250);
+		bool resampleIRI250(std::vector<POSD_STRUCT_INFO>& vecMatPos,std::vector<POSD_RESAMPLE250_INFO>& vecResample250, int stride = 5);
 
 		// 给定间隔数据计算IRI值;
 		double CalculateIRI(double dIntervel, std::vector<POSD_RESAMPLE250_INFO>& vecIRIInfo,

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
 using System.Diagnostics.Eventing.Reader;
-using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms; 
@@ -14,8 +13,6 @@ namespace XRDataProcess
     public partial class 导出路面报表区间 : Form
     {
 
-        // public Action<bool>  ChangeSubColor = null;
-        //  public event Action<bool> changeSubColorEvent = null;
         XRSetting _Setting = XRSetting.GetInstance();
         RoadConfig _RoadConfig = RoadConfig.GetInstance();
 
@@ -25,11 +22,6 @@ namespace XRDataProcess
         {
             InitializeComponent();
             InitializeAssetOptions(projects);
-            if (ProjectNum > 1)
-            {
-                button_SetExcelMile.Visible = false;
-            }
-
         }
 
 
@@ -100,46 +92,8 @@ namespace XRDataProcess
                 }
             }
         }
-        /// <summary>
-        /// 当分段激活时文字为绿色
-        /// </summary>
-        /// <param name="need"></param>
-        private void setSubBtnColor()
-        {
-            if (_Setting.needSub)
-            {
-                this.needSub = true;
-                string[] subStr = _Setting.subData.Split(',');
-                List<int> temp = new List<int>();
-                foreach (var item in subStr)
-                {
-                    temp.Add(int.Parse(item));
-                }
-                this.subData = temp;
-                this.button_SetExcelMile.ForeColor = Color.Green;
-            }
-            else if (!_Setting.needSub)
-            {
-                this.button_SetExcelMile.ForeColor = Color.Gray;
-            }
-
-        }
-        private void setSubBtnColor(bool need = false)
-        {
-            if (need)
-            {
-                this.button_SetExcelMile.ForeColor = Color.Green;
-            }
-            else
-            {
-                this.button_SetExcelMile.ForeColor = Color.Gray;
-            }
-
-        }
         private void ExcelDis_Load(object sender, EventArgs e)
         {
-            setSubBtnColor();
-
             textBox_DutyUnit.Text = _Setting.DutyUnit;
             textBox_RoadSideType.Text = _Setting.RoadSideType;
             comboBox_DetectYear.Text = _Setting.DetectYear;
@@ -1626,60 +1580,5 @@ namespace XRDataProcess
             }
         }
 
-        private List<int> subData = null;
-
-        /// <summary>
-        /// 是否需要分段
-        /// </summary>
-        private bool needSub = false;
-
-        public bool NeedSub
-        {
-            get
-            {
-                return needSub;
-            }
-
-        }
-
-        public List<int> SubData
-        {
-            get
-            {
-                return subData;
-            }
-
-
-        }
-
-        private void button_SetExcelMile_Click(object sender, EventArgs e)
-        {
-            设置报表桩号 setExcelMile = new 设置报表桩号();
-
-            setExcelMile.ShowDialog();
-            if (setExcelMile.Yes)
-            {
-
-                List<int> data = setExcelMile.getUserSortValue();
-
-                if (data.Count % 2 != 0)
-                {
-                    MessageBox.Show("请您保证分段桩号是成对的且不为空！");
-                    this.needSub = false;
-                    setSubBtnColor(false);
-                }
-                else
-                {
-                    subData = data;
-                    this.needSub = true;
-                    setSubBtnColor(true);
-                }
-            }
-            else
-            {
-                this.needSub = false;
-                setSubBtnColor(false);
-            }
-        }
     }
 }

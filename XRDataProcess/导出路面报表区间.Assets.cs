@@ -37,9 +37,11 @@ namespace XRDataProcess
             var content = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
             Controls.Remove(tableLayoutPanel1);
             tableLayoutPanel1.Dock = DockStyle.Top;
-            tableLayoutPanel1.Height = 858;
             content.Controls.Add(tableLayoutPanel1);
-            tableLayoutPanel1.Controls.Remove(button_yes); tableLayoutPanel1.Controls.Remove(button_no);
+            tableLayoutPanel1.Controls.Remove(button_yes);
+            tableLayoutPanel1.Controls.Remove(button_no);
+            tableLayoutPanel1.RowCount = 19;
+            tableLayoutPanel1.Height = 760;
             var commands = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 50, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(10, 6, 10, 6) };
             button_yes.Size = button_no.Size = new Size(110, 34);
             button_yes.Dock = button_no.Dock = DockStyle.None;
