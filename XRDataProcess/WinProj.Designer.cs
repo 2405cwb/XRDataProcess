@@ -30,6 +30,7 @@
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(WinProj));
             this.tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
+            this.labelDrawingCaptureSize = new System.Windows.Forms.Label();
             this.comboBox_roadgrade = new System.Windows.Forms.ComboBox();
             this.label14 = new System.Windows.Forms.Label();
             this.textBox_mile = new System.Windows.Forms.TextBox();
@@ -110,14 +111,16 @@
             this.tableLayoutPanel1.Controls.Add(this.label10, 4, 6);
             this.tableLayoutPanel1.Controls.Add(this.comboBox_weather, 5, 6);
             this.tableLayoutPanel1.Controls.Add(this.textBox1, 5, 1);
-            this.tableLayoutPanel1.Controls.Add(this.button_No, 4, 8);
-            this.tableLayoutPanel1.Controls.Add(this.button_Yes, 0, 8);
+            this.tableLayoutPanel1.Controls.Add(this.labelDrawingCaptureSize, 0, 8);
+            this.tableLayoutPanel1.SetColumnSpan(this.labelDrawingCaptureSize, 8);
+            this.tableLayoutPanel1.Controls.Add(this.button_No, 4, 9);
+            this.tableLayoutPanel1.Controls.Add(this.button_Yes, 0, 9);
             this.tableLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Top;
             this.tableLayoutPanel1.Font = new System.Drawing.Font("宋体", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.tableLayoutPanel1.Location = new System.Drawing.Point(0, 0);
             this.tableLayoutPanel1.Margin = new System.Windows.Forms.Padding(0);
             this.tableLayoutPanel1.Name = "tableLayoutPanel1";
-            this.tableLayoutPanel1.RowCount = 9;
+            this.tableLayoutPanel1.RowCount = 10;
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
@@ -127,8 +130,17 @@
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
             this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
-            this.tableLayoutPanel1.Size = new System.Drawing.Size(296, 210);
+            this.tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 22F));
+            this.tableLayoutPanel1.Size = new System.Drawing.Size(296, 232);
             this.tableLayoutPanel1.TabIndex = 106;
+            //
+            // labelDrawingCaptureSize
+            //
+            this.labelDrawingCaptureSize.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.labelDrawingCaptureSize.Margin = new System.Windows.Forms.Padding(0);
+            this.labelDrawingCaptureSize.Name = "labelDrawingCaptureSize";
+            this.labelDrawingCaptureSize.Text = "绘制拍摄尺寸：—";
+            this.labelDrawingCaptureSize.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // comboBox_roadgrade
             // 
@@ -552,7 +564,7 @@
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 12F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(296, 210);
+            this.ClientSize = new System.Drawing.Size(296, 232);
             this.Controls.Add(this.tableLayoutPanel1);
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedSingle;
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
@@ -569,6 +581,7 @@
         #endregion
 
         private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;
+        private System.Windows.Forms.Label labelDrawingCaptureSize;
         private System.Windows.Forms.Label label4;
         private System.Windows.Forms.ComboBox comboBox_sheng;
         private System.Windows.Forms.Label label5;

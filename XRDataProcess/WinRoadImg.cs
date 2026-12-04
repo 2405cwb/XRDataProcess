@@ -23,6 +23,12 @@ namespace XRDataProcess
     {
         XRSetting _Setting = XRSetting.GetInstance();
         RoadConfig _RoadConfig = RoadConfig.Current;
+        internal override bool TryGetDrawingCaptureSize(out double width, out double length)
+        {
+            width = _RoadConfig.RealWidth;
+            length = _RoadConfig.RealHeight;
+            return true;
+        }
         private readonly RuralDiseaseAreaPreview _ruralAreaPreview = new RuralDiseaseAreaPreview();
         override public event EventHandler EventUpdateDis;
         override public event EventHandler EventChangeType;

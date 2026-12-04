@@ -27,6 +27,16 @@ namespace RoadStreet
             LoadOriPrjInfo();
         }
 
+        internal void DisplayDrawingCaptureSize(WinRoad drawing)
+        {
+            double width, length;
+            string value = drawing != null && !drawing.IsDisposed && drawing.TryGetDrawingCaptureSize(out width, out length)
+                && width > 0 && length > 0 && !double.IsInfinity(width) && !double.IsInfinity(length)
+                ? string.Format("{0:0.00###} × {1:0.00###} 米", width, length)
+                : "—";
+            labelDrawingCaptureSize.Text = "绘制拍摄尺寸：" + value;
+        }
+
         private void LoadOriPrjInfo()
         {
             comboBox_sheng.Text = _ProjectInfo._Province;

@@ -5,6 +5,7 @@ using System.Runtime.Serialization;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Windows.Forms;
 using XRDataProcess;
 
 class SlimExportTests
@@ -92,6 +93,48 @@ class SlimExportTests
         transform.GetType().GetMethod("getHandelCoordRect").Invoke(transform, args);
         return (double)args[1];
     }
+
+    static void CheckDrawingSizeDisplay(string path, object geometry, string expected, bool render)
+    {
+        var project = Project(path);
+        var info = Get(project, "_ProjectInfo");
+        Set(info, "_PrjPath", path);
+        Set(info, "_DataDate", "20230424");
+        Set(info, "_DataTime", "120000");
+        Type panelType = app.GetType("RoadStreet.WinProj", true);
+        using (var infoForm = (Form)Activator.CreateInstance(panelType, info))
+        {
+            var label = (Label)Get(infoForm, "labelDrawingCaptureSize");
+            var update = panelType.GetMethod("DisplayDrawingCaptureSize", BindingFlags.NonPublic | BindingFlags.Instance);
+            Check(label.Text == "绘制拍摄尺寸：—", "No drawing view must not display local defaults");
+            foreach (string viewType in new[] { "WinRoadImg", "WinRoadNew" })
+            {
+                Form drawing;
+                using (GeometryScope(geometry))
+                    drawing = (Form)Activator.CreateInstance(app.GetType("XRDataProcess." + viewType, true), info, path);
+                using (drawing)
+                {
+                    update.Invoke(infoForm, new object[] { drawing });
+                    Check(label.Text == "绘制拍摄尺寸：" + expected, viewType + " geometry differs from the displayed value");
+                }
+            }
+            if (render)
+            {
+                infoForm.StartPosition = FormStartPosition.Manual;
+                infoForm.Location = new Point(-3000, -3000);
+                infoForm.Show();
+                Application.DoEvents();
+                using (var preview = new Bitmap(infoForm.Width, infoForm.Height))
+                {
+                    infoForm.DrawToBitmap(preview, new Rectangle(Point.Empty, infoForm.Size));
+                    preview.Save(Path.Combine(root, "drawing-size.png"), ImageFormat.Png);
+                }
+            }
+            update.Invoke(infoForm, new object[] { null });
+            Check(label.Text == "绘制拍摄尺寸：—", "Closing the drawing view must clear the display");
+        }
+    }
+    [STAThread]
     static int Main(string[] args)
     {
         try
@@ -211,6 +254,8 @@ class SlimExportTests
             Check((double)Get(defaultGeometry, "DetectWidth") == (double)Get(defaultGeometry, "RealWidth"),
                 "Package default detection width does not match calibrated capture width");
             Configure(777, 7, 6, 5);
+            CheckDrawingSizeDisplay(source, completeA, "3.20 × 2.00 米", false);
+            CheckDrawingSizeDisplay(packageB, geoB, "4.00 × 2.00 米", true);
             Type coordType = app.GetType("XRDataProcess.VillageHandleCoord");
             using (GeometryScope(geoA))
             {

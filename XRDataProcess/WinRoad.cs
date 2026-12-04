@@ -27,6 +27,12 @@ namespace XRDataProcess
             InitializeComponent();
         }
 
+        internal virtual bool TryGetDrawingCaptureSize(out double width, out double length)
+        {
+            width = length = 0;
+            return false;
+        }
+
         virtual public void ShowJumpImg(double jval) 
         {
         }

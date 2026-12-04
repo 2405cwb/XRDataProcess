@@ -947,6 +947,7 @@ namespace XRDataProcess
                 _winroadis = new WinRoadDisList(_ProjectInfo, _DataDir.FullName);
 
                 _winroad.Show();
+                _winproj.DisplayDrawingCaptureSize(_winroad);
 
 
 
@@ -1147,6 +1148,7 @@ namespace XRDataProcess
 
         void _winroad_EventUpdateFullImg(object sender, EventArgs e)
         {
+            _winproj?.DisplayDrawingCaptureSize(_winroad);
             if (_winimgfull != null)
                 _winimgfull.UpdateImg(sender);
         }

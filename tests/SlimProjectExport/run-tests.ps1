@@ -8,7 +8,7 @@ if (-not (Test-Path -LiteralPath $compiler)) {
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
     $compiler = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\Roslyn\csc.exe' | Select-Object -First 1
 }
-& $compiler /nologo /target:exe /platform:x64 /r:System.Core.dll /r:System.Drawing.dll "/out:$exe" (Join-Path $repo 'XRDataProcess/SlimProjectExportPaths.cs') (Join-Path $PSScriptRoot 'SlimExportTests.cs')
+& $compiler /nologo /target:exe /platform:x64 /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/out:$exe" (Join-Path $repo 'XRDataProcess/SlimProjectExportPaths.cs') (Join-Path $PSScriptRoot 'SlimExportTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
 $fixture = Join-Path $build ('run-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 $source = Join-Path $fixture '源数据/工程A'
