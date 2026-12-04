@@ -21,12 +21,28 @@ namespace XRDataProcess
     {
         XRSetting _Setting = XRSetting.GetInstance();
         RoadConfig _RoadConfig = RoadConfig.GetInstance();
+        private readonly RoadConfig packageGeometry;
         private ComboBox ruralDiseaseGroupingGapCombo;
 
 
-        public 软件设置()
+        public 软件设置() : this(null)
         {
+        }
+
+        internal 软件设置(RoadConfig packageGeometry)
+        {
+            this.packageGeometry = packageGeometry;
             InitializeComponent();
+            if (packageGeometry != null)
+            {
+                txb_ImageWidth.ReadOnly = txb_ImageHeight.ReadOnly = true;
+                txb_RealWidth.ReadOnly = txb_RealHeight.ReadOnly = true;
+            }
+            var geometry = packageGeometry ?? _RoadConfig;
+            txb_ImageWidth.Text = geometry.ImageWidth.ToString();
+            txb_ImageHeight.Text = geometry.ImageHeight.ToString();
+            txb_RealWidth.Text = geometry.RealWidth.ToString();
+            txb_RealHeight.Text = geometry.RealHeight.ToString();
             is5211MergeArea500_ck.Visible = _Setting.ParmStyle == StandardParmType.RuralRoadlowLevel;
             is5211MergeArea500_ck.Checked = _Setting.MergeShortRuralSegments;
             InitializeRuralDiseaseGroupingGap();
@@ -296,12 +312,15 @@ namespace XRDataProcess
             string imgheight = txb_ImageHeight.Text;
             string realwidth = txb_RealWidth.Text;
             string realheight = txb_RealHeight.Text;
-            _RoadConfig.ImageWidth = int.Parse(imgwidth);
-            _RoadConfig.ImageHeight = int.Parse(imgheight);
-            _RoadConfig.RealWidth = double.Parse(realwidth);
-            _RoadConfig.RealHeight = double.Parse(realheight);
-            if (_RoadConfig.DetectWidth <= 0 || _RoadConfig.DetectWidth == oldRealWidth)
-                _RoadConfig.DetectWidth = _RoadConfig.RealWidth;
+            if (packageGeometry == null)
+            {
+                _RoadConfig.ImageWidth = int.Parse(imgwidth);
+                _RoadConfig.ImageHeight = int.Parse(imgheight);
+                _RoadConfig.RealWidth = double.Parse(realwidth);
+                _RoadConfig.RealHeight = double.Parse(realheight);
+                if (_RoadConfig.DetectWidth <= 0 || _RoadConfig.DetectWidth == oldRealWidth)
+                    _RoadConfig.DetectWidth = _RoadConfig.RealWidth;
+            }
             _Setting.cmop_rows = int.Parse(txb_cmoprow.Text);
             if (_Setting.ParmStyle != StandardParmType.DegreeRoad2018 && _Setting.SelectDrawDis != 1)
             {
@@ -321,8 +340,8 @@ namespace XRDataProcess
             if (old_drawdis != _Setting.SelectDrawDis
                 || oldforbid != _Setting.IsForbidOverLapping
                 || oldremark != _Setting.IsCrackRemark
-                || oldRealWidth != double.Parse(realwidth)
-                || oldRealHeight != double.Parse(realheight))
+                || oldRealWidth != _RoadConfig.RealWidth
+                || oldRealHeight != _RoadConfig.RealHeight)
             {
                 MessageBox.Show("病害框图发生变化，即将重启软件生效！");
 
@@ -1231,12 +1250,8 @@ namespace XRDataProcess
                 }
             }
 
-            txb_ImageWidth.Text = _RoadConfig.ImageWidth.ToString();
-            txb_ImageHeight.Text = _RoadConfig.ImageHeight.ToString();
 
 
-            txb_RealWidth.Text = _RoadConfig.RealWidth.ToString();
-            txb_RealHeight.Text = _RoadConfig.RealHeight.ToString();
 
             checkBox1.Checked = _Setting.IsForbidOverLapping;
             checkBox2.Checked = _Setting.IsCrackRemark;

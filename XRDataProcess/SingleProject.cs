@@ -8775,7 +8775,13 @@ namespace XRDataProcess
         /// <param name="IsOutputxls">是否输出该指标，数组</param>
         public void GenerateExcel(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls, LaneProjectClass laneinfo = null)
         {
-            using (RoadConfig.UseCalculation(SlimProjectGeometry.Read(_DataDir.FullName, RoadConfig.Current, _Setting.SelectDrawDis == 1)))
+            GenerateExcelWithDetectionWidth(excelApp, xlspath, xlslen, IsOutputxls, laneinfo, null);
+        }
+
+        internal void GenerateExcelWithDetectionWidth(MSExcel.Application excelApp, string xlspath, int[][] xlslen,
+            bool[] IsOutputxls, LaneProjectClass laneinfo, double? detectionWidth)
+        {
+            using (RoadConfig.UseCalculation(SlimProjectGeometry.ReadForReport(_DataDir.FullName, RoadConfig.Current, _Setting.SelectDrawDis == 1, detectionWidth)))
                 GenerateExcelCore(excelApp, xlspath, xlslen, IsOutputxls, laneinfo);
         }
 

@@ -172,6 +172,17 @@ class SlimExportTests
             Check((double)Get(completeA, "WidthScale") == (double)Get(capturedA, "WidthScale"), "A complete/package scale differs");
             Configure(777, 7, 6, 5);
             Check((double)Get(ReadGeometry(target), "DetectWidth") == 3.05, "Package uses local detection width");
+            Type geometryType = app.GetType("XRDataProcess.SlimProjectGeometry");
+            var display = geometryType.GetMethod("ReadPackageDisplay", InternalStatic).Invoke(null, new[] { target, sharedConfig });
+            Check((int)Get(display, "ImageWidth") == 160 && (double)Get(display, "RealWidth") == 3.2,
+                "Settings display did not read the package geometry");
+            var overridden = geometryType.GetMethod("ReadForReport", InternalStatic)
+                .Invoke(null, new[] { target, sharedConfig, (object)true, (object)2.8 });
+            Check((double)Get(overridden, "DetectWidth") == 2.8, "Report cannot override package detection width");
+            Check((double)Get(overridden, "RealWidth") == 3.2 && (double)Get(overridden, "WidthScale") == (double)Get(capturedA, "WidthScale"),
+                "Detection width changed drawing geometry");
+            Check((double)Get(ReadGeometry(target), "DetectWidth") == 3.05 && (double)Get(sharedConfig, "DetectWidth") == 5.0,
+                "Report override persisted in the package or local defaults");
             string matrixA = Dir(Path.Combine(root, "matrix-a"));
             string matrixB = Dir(Path.Combine(root, "matrix-b"));
             WriteImage(Path.Combine(Dir(Path.Combine(matrixA, "RoadImg", "Camera0", "Image_0000")), "000_a.jpg"), 200, 120);
@@ -194,6 +205,11 @@ class SlimExportTests
                 "Slim import changed full-project defaults");
             Check((double)Get(ReadGeometry(packageA), "DetectWidth") == 5.0,
                 "Full-project import changed the width used by a slim package");
+            Configure(777, 7, 6, 7);
+            var defaultWidthPackage = Export(Project(matrixB), Dir(Path.Combine(root, "default-width")));
+            var defaultGeometry = ReadGeometry(defaultWidthPackage);
+            Check((double)Get(defaultGeometry, "DetectWidth") == (double)Get(defaultGeometry, "RealWidth"),
+                "Package default detection width does not match calibrated capture width");
             Configure(777, 7, 6, 5);
             Type coordType = app.GetType("XRDataProcess.VillageHandleCoord");
             using (GeometryScope(geoA))

@@ -1355,7 +1355,8 @@ namespace XRDataProcess
                             }
                         }
 
-                        GenerateRoadReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, reportErrors, exceldis.UsesAssetSegmentation);
+                        GenerateRoadReportChecked(proj, excelApp, outdirpath, _ExcelDisVal, reportErrors,
+                            exceldis.UsesAssetSegmentation, detectionWidth: exceldis.DetectionWidthOverride);
                     }
                     try
                     {
@@ -1376,14 +1377,15 @@ namespace XRDataProcess
         }
       
 
-        private void GenerateRoadReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals, List<string> errors, bool useAssets, LaneProjectClass lane = null)
+        private void GenerateRoadReportChecked(SingleProject project, MSExcel.Application excel, string output, int[][] intervals,
+            List<string> errors, bool useAssets, LaneProjectClass lane = null, double? detectionWidth = null)
         {
             bool oldAssetTemplate = _Setting.hefeiOutExcel2;
             try
             {
                 using (AssetLedgerService.SegmentationScope(useAssets))
                 {
-                    project.GenerateExcel(excel, output, intervals, lane == null ? _Setting.IsExcel : null, lane);
+                    project.GenerateExcelWithDetectionWidth(excel, output, intervals, lane == null ? _Setting.IsExcel : null, lane, detectionWidth);
                     if (useAssets) AssetLedgerService.WriteReportAudit(project._ProjectInfo, output);
                 }
             }
@@ -3194,10 +3196,23 @@ namespace XRDataProcess
 
         private void btn_reportset_ItemClick(object sender, ItemClickEventArgs e)
         {
-            软件设置 ReportSet = new 软件设置();
-
-
-            ReportSet.ShowDialog();
+            RoadConfig packageGeometry = null;
+            var project = _CurProject ?? _Projects.LastOrDefault();
+            if (project != null)
+            {
+                try { packageGeometry = SlimProjectGeometry.ReadPackageDisplay(project._DataDir.FullName, _RoadConfig); }
+                catch (IOException ex)
+                {
+                    MessageBox.Show(this, ex.Message, "简易工程", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    MessageBox.Show(this, ex.Message, "简易工程", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+            }
+            using (var settings = new 软件设置(packageGeometry)) settings.ShowDialog(this);
         }
 
         private void ribbonControl1_Click(object sender, EventArgs e)

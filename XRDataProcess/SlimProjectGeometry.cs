@@ -28,6 +28,9 @@ namespace XRDataProcess
         internal static void Write(string source, string target, RoadConfig batch, bool smallCells)
         {
             var geometry = Resolve(source, batch, smallCells);
+            // 未单独调整检测宽度时，各工程默认按自身拍摄幅宽打包。
+            if (geometry.HasCameraCalibration && batch.DetectWidth == batch.RealWidth)
+                geometry.DetectWidth = geometry.RealWidth;
             if (geometry.NeedsMatrix) VillageHandleCoord.ValidateFiles(target);
             File.WriteAllText(Path.Combine(target, FileName), JsonConvert.SerializeObject(geometry, Formatting.Indented));
         }
@@ -40,6 +43,26 @@ namespace XRDataProcess
             output.IsSlimPackage = IsPackage(source);
             output.CoordinateTransform = geometry.NeedsMatrix ? VillageHandleCoord.LoadMatrix(source) : null;
             return output;
+        }
+
+        internal static RoadConfig ReadPackageDisplay(string source, RoadConfig defaults)
+        {
+            if (!IsPackage(source)) return null;
+            var display = defaults.Copy();
+            ApplyGeometry(display, Resolve(source, defaults, false));
+            display.IsSlimPackage = true;
+            return display;
+        }
+
+        internal static RoadConfig ReadForReport(string source, RoadConfig batch, bool smallCells, double? detectionWidth)
+        {
+            var report = Read(source, batch, smallCells);
+            if (detectionWidth.HasValue)
+            {
+                if (!Positive(detectionWidth.Value)) throw new IOException("检测路面宽度必须大于 0。");
+                report.DetectWidth = detectionWidth.Value;
+            }
+            return report;
         }
 
         internal static bool TryApplyFullProjectDefaults(string source, RoadConfig defaults, bool smallCells)

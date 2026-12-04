@@ -22,7 +22,7 @@ $report=$app.GetType('XRDataProcess.MyExcelVillageDegreeSmall',$true)
 $report.GetMethod('LoadXlsParm').Invoke($null,@()) | Out-Null
 $c=$app.GetType('XRDataProcess.RoadConfig',$true)
 $config=$c.GetMethod('GetInstance').Invoke($null,@())
-SetValue $config 'RealWidth' 3.2; SetValue $config 'RealHeight' 2.0; SetValue $config 'DetectWidth' 3.2
+SetValue $config 'RealWidth' 3.75; SetValue $config 'RealHeight' 2.0; SetValue $config 'DetectWidth' 3.75
 $s = (Get-Item -LiteralPath $SourceProject).FullName
 $temp=Join-Path $env:TEMP ('xr-a8-geometry-'+[Guid]::NewGuid().ToString('N'))
 $full=Join-Path (Join-Path $temp 'source') ([IO.Path]::GetFileName($s))
@@ -37,7 +37,7 @@ $infoType=$app.GetType('XRDataProcess.ProjectInfo',$true)
 SetValue $project '_ProjectInfo' ($infoType.GetConstructor([type[]]@([string])).Invoke([object[]]@([string]$full)))
 $slim=$type.GetMethod('CreateSlimProj',[type[]]@([string])).Invoke($project,[object[]]@([string]$exports))
 $geo=$app.GetType('XRDataProcess.SlimProjectGeometry',$true)
-function Compute($path) {
+function Compute($path, $detectionWidth = $null) {
   $g=$geo.GetMethod('Read',$flags).Invoke($null,[object[]]@([string]$path,$config.PSObject.BaseObject,$true))
   $p=$project.GetType().GetConstructor([type[]]@([string])).Invoke([object[]]@([string]$path))
   try {
@@ -45,7 +45,7 @@ function Compute($path) {
     $intervals[8] = [int[]]@(1000)
     $selected = [bool[]]::new(12)
     $selected[11] = $true
-    $p.GetType().GetMethod('GenerateExcel').Invoke($p,[object[]]@($excel.PSObject.BaseObject,[string]$script:reportDir,$intervals,$selected,$null)) | Out-Null
+    $p.GetType().GetMethod('GenerateExcelWithDetectionWidth',$flags).Invoke($p,[object[]]@($excel.PSObject.BaseObject,[string]$script:reportDir,$intervals,$selected,$null,$detectionWidth)) | Out-Null
     $parts=@($report.GetField('_RoadPart',$flags).GetValue($null) | ForEach-Object { '{0}/{1}/{2}' -f $_.mile,$_.roadtype,$_.roaddegree })
     $d=@($report.GetField('_SmallRoadDisList',$flags).GetValue($null) | ForEach-Object { [ordered]@{mile=$_.m_mile;area=$_.Area;type=$_.RoadDisType;surface=$_.RoadType;shape=$_.dispos} })
     $iris=$report.GetField('_LIRIMeanVal',$flags).GetValue($null)
@@ -67,8 +67,12 @@ try {
   $script:reportDir=Join-Path $temp 'a8-slim'
   New-Item -ItemType Directory -Path $script:reportDir | Out-Null
   $b=Compute $slim
+  $script:reportDir=Join-Path $temp 'a8-slim-width-3.2'
+  New-Item -ItemType Directory -Path $script:reportDir | Out-Null
+  $override=Compute $slim ([double]3.2)
 } finally {$excel.Quit()}
 if(($a|ConvertTo-Json -Depth 5 -Compress) -ne ($b|ConvertTo-Json -Depth 5 -Compress)){throw 'A8 inputs differ'}
+if(($b|ConvertTo-Json -Depth 5 -Compress) -ne ($override|ConvertTo-Json -Depth 5 -Compress)){throw 'Override changed package geometry or disease measurements'}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 function SheetValues($dir) {
  $xlsx=Get-ChildItem -LiteralPath (Join-Path $temp $dir) -File -Filter '*.xlsx' | Select-Object -First 1
@@ -84,4 +88,7 @@ function SheetValues($dir) {
 $left=@(SheetValues 'a8-full'); $right=@(SheetValues 'a8-slim')
 if($left.Count -eq 0 -or ($left -join '|') -ne ($right -join '|')){Compare-Object $left $right | Format-Table; throw 'A8 worksheet differs'}
 'PASS: A8 full/slim XLSX have identical populated cells: '+$left.Count
+$overrideCells=@(SheetValues 'a8-slim-width-3.2')
+if('J4=3.75' -notin $right -or 'J4=3.2' -notin $overrideCells){throw 'A8 detection width was not updated from 3.75 to 3.2'}
+'PASS: A8 detection width changed from 3.75 to 3.2 without changing disease measurements'
 $temp
