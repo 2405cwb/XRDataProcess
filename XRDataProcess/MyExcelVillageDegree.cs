@@ -3290,7 +3290,8 @@ namespace XRDataProcess
                 int typeidx = 0;
                 bool res = false;
 
-                int colcnt = 1;
+                // 江西模板固定要求重度纵裂、重度横裂、网裂、坑槽和松散，不依赖参数文件的排列。
+                string[] areaColumns = { "沥青.纵向裂缝.重", "沥青.横向裂缝.重", "沥青.网裂", "沥青.坑槽", "沥青.松散" };
                 for (int i = 0, j = 0; i < len; i++)//i区间索引，j病害索引
                 {
                     int smile = roadpart[i].mile;
@@ -3337,24 +3338,12 @@ namespace XRDataProcess
                             datas[rowCount, 4] = (smile * 0.001).ToString("f3");
                         }
 
-                        colcnt = 5;
-                        for (int dis = 0; dis < RoadDiseaseTypes.roaddis[roadType].Length; dis++)
+                        for (int column = 0; column < areaColumns.Length; column++)
                         {
-#if 江西车检2024病害顺序
-                            if (dis == 1 || dis == 3)
-                            {
-                                continue;
-                            }
-#else
-                            if (dis == 0 || dis == 2)
-                            { // 不统计轻度裂缝
-                                //continue;
-                            }
-#endif
-
-
-
-                            datas[rowCount, colcnt++] = RoadDiseaseTypes.roaddis[roadType][dis].totalarea.ToString("f3");
+                            double area = RoadDiseaseTypes.DiseaseTypeDict[roadType].TryGetValue(areaColumns[column], out typeidx)
+                                ? RoadDiseaseTypes.roaddis[roadType][typeidx].totalarea
+                                : 0;
+                            datas[rowCount, 5 + column] = area.ToString("f3");
                         }
 
                         datas[rowCount, 10] = roadConfig.DetectWidth;
