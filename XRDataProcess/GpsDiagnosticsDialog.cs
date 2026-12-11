@@ -331,7 +331,7 @@ namespace XRDataProcess
                 string token = row.Split(' ')[0];
                 if (!GpsDiagnosticTrack.TryClock(token, out var time)) { invalid++; continue; }
                 time = day.Add(time.TimeOfDay);
-                if (times.Count > 0 && time < times.Last().AddHours(-20))
+                if (times.Count > 0 && (time - times[times.Count - 1]).TotalHours < -20)
                 {
                     day = day.AddDays(1);
                     time = time.AddDays(1);

@@ -11,6 +11,7 @@ try {
     $test = Join-Path $temp 'DiagnosticsTests.cs'
     @"
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -68,6 +69,28 @@ static class DiagnosticsTests
         Assert(midnight.Issues.Single(i => i.Type == "触发序号断档").Point.Time == dateKnown.AddDays(1).AddSeconds(1), "跨午夜时间错误");
         Assert(!midnight.Issues.Any(i => i.Type == "同步时间倒退" || i.Type == "同步中断"), "跨午夜误报");
         Console.WriteLine("PASS: 缺少有效 GPS 时的同步诊断、未知采集日期、普通倒退和跨午夜");
+
+        // 覆盖试算结果使用的同步统计入口，而不只是打开窗口时的原始同步诊断。
+        foreach (var date in new[] { DateTime.MinValue, dateKnown })
+        {
+            foreach (var sample in new[]
+            {
+                new { Rows = new[] { "001624611 0", "001623611 1" }, Min = "00:16:23.611", Max = "00:16:24.611", Days = 0 },
+                new { Rows = new[] { "210000000 0", "010000000 1" }, Min = "01:00:00.000", Max = "21:00:00.000", Days = 0 },
+                new { Rows = new[] { "235959000 0", "bad", "000001000 1" }, Min = "23:59:59.000", Max = "00:00:01.000", Days = 1 }
+            })
+            {
+                var result = date == DateTime.MinValue
+                    ? new GpsDiagnosticTrack { Name = "no result" }
+                    : GpsDiagnosticTrack.Read("mapped", "GPS2Mile.txt", date, true, new[] { "120000000 110 30 1 2 3" });
+                Assert(date == DateTime.MinValue || result.Start?.Time.Date == date, "已知日期测试未读到定位点");
+                AddSyncStats(result, sample.Rows, null);
+                string detail = result.Issues.Single(i => i.Type == "同步覆盖").Detail;
+                Assert(detail.Contains($"同步点 2，UTC {date:yyyy-MM-dd} {sample.Min} → {date.AddDays(sample.Days):yyyy-MM-dd} {sample.Max}，无法解析 {sample.Rows.Length - 2} 条"),
+                    "试算同步时间范围或无效记录计数错误：" + detail);
+            }
+        }
+        Console.WriteLine("PASS: 试算同步统计的无定位、普通倒退、20 小时边界和跨午夜");
     }
 
     static void Assert(bool ok, string message) { if (!ok) throw new Exception(message); }
@@ -79,6 +102,12 @@ static class DiagnosticsTests
     $end = $projectSource.IndexOf('        public ', $start)
     $distance = $projectSource.Substring($start, $end - $start)
     Add-Content -LiteralPath $test -Value ("namespace XRDataProcess { class SingleProject {" + $distance + "} }") -Encoding UTF8
+    # 编译窗口实际调用的统计方法，避免测试副本与生产逻辑分叉。
+    $dialog = [IO.File]::ReadAllText((Join-Path $root 'XRDataProcess/GpsDiagnosticsDialog.cs'))
+    $syncStats = [regex]::Match($dialog, '(?ms)^        private static void AddSyncStats\(.*?^        \}')
+    if (!$syncStats.Success) { throw '找不到同步统计方法' }
+    $testSource = [IO.File]::ReadAllText($test).Replace('    static void Assert(', $syncStats.Value + "`n    static void Assert(")
+    [IO.File]::WriteAllText($test, $testSource, [Text.UTF8Encoding]::new($true))
     $runner = Join-Path $temp 'DiagnosticsTests.exe'
     & $csc /nologo /target:exe /platform:x64 /langversion:latest "/r:$reference" "/out:$runner" $test (Join-Path $root 'XRDataProcess/GpsDiagnostics.cs')
     if ($LASTEXITCODE) { throw '编译诊断测试失败' }
