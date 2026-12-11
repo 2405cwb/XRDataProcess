@@ -10184,9 +10184,10 @@ namespace XRDataProcess
         /// UTC时间 经度 纬度 高程 里程 桩号
         /// </summary>
         /// <param name="gpsfile"></param>
-        private bool GetGPSMileMapping(string gps_fname, out int matchedRows)
+        private bool GetGPSMileMapping(string gps_fname, out int matchedRows, out string[] partialTrack)
         {
             matchedRows = 0;
+            partialTrack = null;
             int i = 0, j = 0;
             int hour = 0;
             int minute = 0;
@@ -10371,7 +10372,9 @@ namespace XRDataProcess
                 ReportGpsMatchingIssue("有效同步记录不足，无法计算轨迹。");
                 return false;
             }
-            // 仅在真实 GPS 定位之间插值。同步首尾缺少覆盖时，拒绝整组候选，避免把估算轨迹当成全程成果。
+            // GPS 首尾之外不插值。只保留连续覆盖段作为异常另存候选，绝不发布为全程成果。
+            string coverageIssue = null;
+            bool pastCoverage = false;
             for (i = 0; i < utc_dmi_len; ++i)
             {
                 DateTime time = GPSMileList[i]._gpsinfo._utctime;
@@ -10387,9 +10390,26 @@ namespace XRDataProcess
                 }
                 if (j == gps_len)
                 {
-                    ReportGpsMatchingIssue($"GPS 定位未覆盖同步时刻 {time:HH:mm:ss.fff} UTC（累计里程 {GPSMileList[i]._dmi:F2} 米），不能插值。");
+                    if (coverageIssue == null)
+                        coverageIssue = $"GPS 定位未覆盖同步时刻 {time:HH:mm:ss.fff} UTC（累计里程 {GPSMileList[i]._dmi:F2} 米），不能插值。";
+                    if (time >= GPSInfoList[0]._utctime && time <= GPSInfoList[gps_len - 1]._utctime)
+                    {
+                        ReportGpsMatchingIssue(coverageIssue);
+                        return false;
+                    }
+                    pastCoverage |= GPSMileStrList.Count > 0;
+                }
+                else if (pastCoverage)
+                {
+                    ReportGpsMatchingIssue(coverageIssue);
                     return false;
                 }
+            }
+            if (coverageIssue != null)
+            {
+                ReportGpsMatchingIssue(coverageIssue);
+                if (GPSMileStrList.Count >= 2) partialTrack = GPSMileStrList.ToArray();
+                return false;
             }
 
             if (GPSMileStrList.Count == GPSMileList.Count)
@@ -10638,14 +10658,18 @@ namespace XRDataProcess
             string lengthCheck;
             try
             {
-                if (!GetGPSMileMapping(gpsFile, out matchedRows))
+                if (!GetGPSMileMapping(gpsFile, out matchedRows, out var partialTrack))
                 {
+                    if (partialTrack != null)
+                        result.OfferExceptionTrack(partialTrack, _ProjectInfo._EndDmi, true, "工程首尾缺少 GPS 定位，未覆盖区间没有外推。");
                     if (result.AttemptNotes.Count == 0) result.AddDetail("无法完成时间与里程匹配。");
                     return false;
                 }
                 if (!TryCheckProjectTrack(GpsMatchOutput("GPS2Mile.txt"), _ProjectInfo._EndDmi, out lengthCheck))
                 {
                     result.AddDetail(lengthCheck);
+                    if (lengthCheck.StartsWith("工程里程校验未通过：", StringComparison.Ordinal))
+                        result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck);
                     return false;
                 }
             }
@@ -10658,6 +10682,7 @@ namespace XRDataProcess
             File.WriteAllLines(GpsMatchOutput("GenerateGPSMessage.txt"), new[] { lengthMessage });
             result.LengthCheck = lengthCheck;
             result.MatchedRows = matchedRows;
+            result.ExceptionTrack = null;
             result.Success = true;
             return true;
         }

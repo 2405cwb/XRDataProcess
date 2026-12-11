@@ -118,6 +118,20 @@ public static class LineScanParserTests {
                 Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
                     .Any(note => note.Contains("GPS 定位未覆盖同步时刻")), scenario + ": coverage explanation missing");
                 Check(!File.Exists(Path.Combine(project, "GPS2Mile.txt")), scenario + ": incomplete track published");
+                Check(result.ExceptionTrack != null && result.ExceptionTrack.Partial, scenario + ": no covered interval for manual export");
+            }
+            if (scenario.StartsWith("length-"))
+                Check(result.ExceptionTrack != null && !result.ExceptionTrack.Partial, scenario + ": no complete abnormal track");
+            if (!result.Success && result.ExceptionTrack != null)
+            {
+                bool insideRejected = false;
+                try { result.ExceptionTrack.Save(project, project); }
+                catch (IOException) { insideRejected = true; }
+                Check(insideRejected, scenario + ": export allowed inside original project");
+                string target = result.ExceptionTrack.Save(root, project);
+                Check(File.ReadAllLines(Path.Combine(target, "GPS2Mile.txt")).SequenceEqual(result.ExceptionTrack.Rows) &&
+                    File.ReadAllText(Path.Combine(target, "异常说明.txt")).Contains("提交可能被退回") &&
+                    !File.Exists(Path.Combine(project, "GPS2Mile.txt")), scenario + ": export changed source or lost risk notice");
             }
             if (result.Success)
             {
@@ -271,6 +285,10 @@ try {
             $mappedPath = Join-Path $copy 'GPS2Mile.txt'
             if (!$expected) {
                 if (Test-Path -LiteralPath $mappedPath) {throw "$prefix 发布了缺少定位的成果"}
+                $flags = [Reflection.BindingFlags]'NonPublic,Instance'
+                $draft = $result.GetType().GetField('ExceptionTrack',$flags).GetValue($result)
+                if (!$draft.Partial -or $draft.Rows.Count -ne 240) {throw "$prefix 未保留已覆盖轨迹"}
+                $draft.Note
             } else {
                 $mapped = @(Get-Content -LiteralPath $mappedPath)
                 if ($mapped.Count -ne $expectedRows -or !$mapped[-1].EndsWith(" $length $length")) {throw "$prefix 匹配范围或行数不符"}

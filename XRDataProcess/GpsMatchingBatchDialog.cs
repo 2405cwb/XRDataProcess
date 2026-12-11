@@ -24,6 +24,45 @@ namespace XRDataProcess
         public readonly List<string> Notes = new List<string>();
     }
 
+    internal sealed class GpsExceptionTrack
+    {
+        public string[] Rows;
+        public bool Partial;
+        public string Note;
+
+        public string Save(string parent, string projectPath)
+        {
+            string project = Path.GetFullPath(projectPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string root = Path.GetFullPath(parent).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (root.Equals(project, StringComparison.OrdinalIgnoreCase) ||
+                root.StartsWith(project + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("请选择工程目录之外的位置。");
+
+            string id = Guid.NewGuid().ToString("N");
+            string pending = Path.Combine(parent, ".gps-export-" + id);
+            string target = Path.Combine(parent, "GPS异常导出-" + id.Substring(0, 12));
+            Directory.CreateDirectory(pending);
+            string track = Path.Combine(pending, "GPS2Mile.txt");
+            string note = Path.Combine(pending, "异常说明.txt");
+            try
+            {
+                File.WriteAllLines(track, Rows, new UTF8Encoding(false));
+                File.WriteAllText(note, "工程：" + Path.GetFileName(project) + Environment.NewLine + Note, new UTF8Encoding(true));
+                Directory.Move(pending, target);
+                return target;
+            }
+            finally
+            {
+                if (Directory.Exists(pending))
+                {
+                    File.Delete(track);
+                    File.Delete(note);
+                    Directory.Delete(pending);
+                }
+            }
+        }
+    }
+
     public sealed class GpsMatchingResult
     {
         public string ProjectPath { get; set; }
@@ -32,6 +71,40 @@ namespace XRDataProcess
         public string SyncSource { get; set; }
         public string GpsSource { get; set; }
         internal GpsEmergencyPlan EmergencyPlan { get; set; }
+        internal GpsExceptionTrack ExceptionTrack;
+        internal void OfferExceptionTrack(string[] rows, double projectDmi, bool partial, string reason)
+        {
+            if (rows.Length < 2 || !(projectDmi > 0) || double.IsInfinity(projectDmi) ||
+                (ExceptionTrack != null && (partial || !ExceptionTrack.Partial))) return;
+
+            double first = 0, last = 0, firstLon = 0, firstLat = 0;
+            bool hasMovement = false;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                var fields = rows[i].Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length < 6 || !TrackValue(fields[1], out double lon) || !TrackValue(fields[2], out double lat) ||
+                    !TrackValue(fields[4], out double dmi) || Math.Abs(lon) > 180 || Math.Abs(lat) > 90 ||
+                    dmi < 0 || dmi > projectDmi + 0.001 || (i > 0 && dmi <= last)) return;
+                if (i == 0) { first = dmi; firstLon = lon; firstLat = lat; }
+                else hasMovement |= lon != firstLon || lat != firstLat;
+                last = dmi;
+            }
+            if (!hasMovement) return;
+            string risk = partial
+                ? "这是部分轨迹，不代表工程全程；提交可能被退回。"
+                : "轨迹长度偏差超过 ±5%，提交可能被退回。";
+            ExceptionTrack = new GpsExceptionTrack
+            {
+                Rows = rows,
+                Partial = partial,
+                Note = $"{reason}{Environment.NewLine}工程行驶里程 {projectDmi:F2} 米；轨迹覆盖累计里程 {first:F2} 至 {last:F2} 米（{last - first:F2} 米），共 {rows.Length} 条。{Environment.NewLine}同步来源：{SyncSource}；GPS 来源：{GpsSource}。{Environment.NewLine}{risk}{Environment.NewLine}另存不改变原匹配结果；此文件不代表预检通过。"
+            };
+        }
+
+        private static bool TrackValue(string value, out double number)
+        {
+            return double.TryParse(value, out number) && !double.IsInfinity(number) && !double.IsNaN(number);
+        }
         internal bool TimeMismatchDetected { get; set; }
         public bool EmergencyUsed { get; set; }
         public List<string> Details { get; private set; } = new List<string>();
@@ -116,6 +189,7 @@ namespace XRDataProcess
         private readonly Button stop = new Button();
         private readonly Button export = new Button();
         private readonly Button copy = new Button();
+        private readonly Button exceptionExport = new Button { Text = "导出当前轨迹（含异常）", AutoSize = true, Enabled = false };
         private readonly Button start = new Button { Text = "开始匹配", AutoSize = true };
         private readonly Button diagnostics = new Button { Text = "轨迹诊断", AutoSize = true };
         private bool running;
@@ -167,6 +241,7 @@ namespace XRDataProcess
             export.AutoSize = true;
             export.Enabled = false;
             export.Click += ExportClick;
+            exceptionExport.Click += ExportExceptionTrack;
             copy.Text = "复制全部结果";
             copy.AutoSize = true;
             copy.Enabled = false;
@@ -193,6 +268,7 @@ namespace XRDataProcess
             buttons.Controls.Add(start);
             buttons.Controls.Add(diagnostics);
             buttons.Controls.Add(export);
+            buttons.Controls.Add(exceptionExport);
             buttons.Controls.Add(copy);
             buttons.Controls.Add(problemsOnly);
             layout.Controls.Add(summary, 0, 0);
@@ -222,6 +298,7 @@ namespace XRDataProcess
         {
             if (running) return;
             running = true;
+            exceptionExport.Enabled = false;
             start.Enabled = false;
             diagnostics.Enabled = false;
             problemsOnly.Enabled = false;
@@ -348,6 +425,7 @@ namespace XRDataProcess
         private void ShowSelectedResult()
         {
             var result = grid.CurrentRow?.Tag as GpsMatchingResult;
+            exceptionExport.Enabled = !running && result != null && !result.Success && result.ExceptionTrack != null;
             showProcess.Enabled = grid.Enabled && result != null && result.Rounds.Count > 0;
             details.Text = result == null ? "" : result.Format(showProcess.Checked);
             details.SelectionStart = 0;
@@ -364,6 +442,42 @@ namespace XRDataProcess
         {
             try { Clipboard.SetText(ReportText()); }
             catch (Exception ex) { MessageBox.Show(this, "复制结果失败：" + ex.Message, "GPS 匹配结果"); }
+        }
+
+        private void ExportExceptionTrack(object sender, EventArgs e)
+        {
+            var result = grid.CurrentRow?.Tag as GpsMatchingResult;
+            if (running || result == null || result.Success || result.ExceptionTrack == null) return;
+            var track = result.ExceptionTrack;
+            string caption = track.Partial ? "导出已覆盖区间" : "导出未通过轨迹";
+            using (var confirm = new Form { Text = "确认异常轨迹导出", StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(560, 240),
+                MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font })
+            {
+                var detailsBox = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+                    ScrollBars = ScrollBars.Vertical, Text = "工程：" + Path.GetFileName(result.ProjectPath) + Environment.NewLine + track.Note };
+                var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, FlowDirection = FlowDirection.RightToLeft };
+                var cancel = new Button { Text = "取消", AutoSize = true, DialogResult = DialogResult.Cancel };
+                var accept = new Button { Text = caption, AutoSize = true, DialogResult = DialogResult.OK };
+                actions.Controls.Add(cancel);
+                actions.Controls.Add(accept);
+                confirm.Controls.Add(detailsBox);
+                confirm.Controls.Add(actions);
+                confirm.CancelButton = cancel;
+                confirm.AcceptButton = cancel;
+                confirm.ActiveControl = cancel;
+                if (confirm.ShowDialog(this) != DialogResult.OK) return;
+            }
+            using (var folder = new FolderBrowserDialog { Description = "选择异常轨迹另存目录" })
+            {
+                if (folder.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    string path = track.Save(folder.SelectedPath, result.ProjectPath);
+                    MessageBox.Show(this, "异常轨迹及说明已另存到：" + path, "GPS 轨迹导出");
+                }
+                catch (Exception ex) { MessageBox.Show(this, "导出失败：" + ex.Message, "GPS 轨迹导出"); }
+            }
         }
 
         private void ExportClick(object sender, EventArgs e)
