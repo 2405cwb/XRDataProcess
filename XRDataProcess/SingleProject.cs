@@ -10184,11 +10184,8 @@ namespace XRDataProcess
         /// UTC时间 经度 纬度 高程 里程 桩号
         /// </summary>
         /// <param name="gpsfile"></param>
-        private bool GetGPSMileMapping(string gps_fname, out double synchronizedLength, out int outsideFixes, out int matchedRows,
-            out List<GPSInfo> GPSInfoList, out List<MapGPSMile> GPSMileList)
+        private bool GetGPSMileMapping(string gps_fname, out int matchedRows)
         {
-            synchronizedLength = 0;
-            outsideFixes = 0;
             matchedRows = 0;
             int i = 0, j = 0;
             int hour = 0;
@@ -10196,8 +10193,8 @@ namespace XRDataProcess
             double second = 0;
 
             //解析GPS数据
-            GPSInfoList = new List<GPSInfo>();
-            GPSMileList = new List<MapGPSMile>();
+            var GPSInfoList = new List<GPSInfo>();
+            var GPSMileList = new List<MapGPSMile>();
             List<string> GPSInfoStrs = new List<string>();
             string[] gps_strs = File.ReadAllLines(gps_fname);
             int gps_len = gps_strs.Length;
@@ -10397,10 +10394,6 @@ namespace XRDataProcess
 
             if (GPSMileStrList.Count == GPSMileList.Count)
             {
-                DateTime firstSync = GPSMileList[0]._gpsinfo._utctime;
-                DateTime lastSync = GPSMileList[GPSMileList.Count - 1]._gpsinfo._utctime;
-                synchronizedLength = CalculateGpsLengthInWindow(GPSInfoList, firstSync, lastSync);
-                outsideFixes = GPSInfoList.Count(point => point._utctime < firstSync || point._utctime > lastSync);
                 File.WriteAllLines(GpsMatchOutput("GPS2Mile.txt"), GPSMileStrList.ToArray());
                 matchedRows = GPSMileStrList.Count;
             }
@@ -10603,7 +10596,7 @@ namespace XRDataProcess
                         File.Delete(GpsMatchOutput("GPS2Mile.txt"));
                         bool matched;
                         result.AttemptNotes = attempt.Notes;
-                        try { matched = TryMatchGpsCandidate(result, gpsFile, kind == "Road" ? triggerPath : null); }
+                        try { matched = TryMatchGpsCandidate(result, gpsFile); }
                         finally { result.AttemptNotes = null; }
                         if (matched)
                         {
@@ -10639,17 +10632,20 @@ namespace XRDataProcess
                 : "没有可用的时间—里程同步来源，请检查触发记录。");
         }
 
-        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile, string roadTriggerPath)
+        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile)
         {
-            double rawLength;
-            int outsideFixes, matchedRows;
-            List<GPSInfo> fixes;
-            List<MapGPSMile> matched;
+            int matchedRows;
+            string lengthCheck;
             try
             {
-                if (!GetGPSMileMapping(gpsFile, out rawLength, out outsideFixes, out matchedRows, out fixes, out matched))
+                if (!GetGPSMileMapping(gpsFile, out matchedRows))
                 {
                     if (result.AttemptNotes.Count == 0) result.AddDetail("无法完成时间与里程匹配。");
+                    return false;
+                }
+                if (!TryCheckProjectTrack(GpsMatchOutput("GPS2Mile.txt"), _ProjectInfo._EndDmi, out lengthCheck))
+                {
+                    result.AddDetail(lengthCheck);
                     return false;
                 }
             }
@@ -10658,60 +10654,12 @@ namespace XRDataProcess
                 result.AddDetail("GPS 文件处理失败：" + ex.Message);
                 return false;
             }
-            double mappedLength = calGpsLength(GpsMatchOutput("GPS2Mile.txt"));
-            if (double.IsNaN(rawLength) || double.IsInfinity(rawLength) ||
-                double.IsNaN(mappedLength) || double.IsInfinity(mappedLength) || rawLength == 0 || mappedLength == 0)
-            {
-                result.AddDetail("GPS 轨迹长度无效。");
-                return false;
-            }
-            double error = Math.Round((mappedLength - rawLength) / rawLength * 100, 2);
-            string lengthCheck = string.Format("同步范围内原始轨迹 {0:F2} 米，匹配轨迹 {1:F2} 米，差异 {2:F2}%。", rawLength, mappedLength, error);
-            string outsideMessage = outsideFixes == 0 ? null
-                : string.Format("长度校验已排除同步范围外的 {0} 条 GPS 定位记录。", outsideFixes);
-            if (mappedLength < rawLength * 0.90 || mappedLength > rawLength * 1.10)
-            {
-                // 仅用路面相机本通道的真实触发和 GPS 复核，不放宽普通校验。
-                if (roadTriggerPath == null ||
-                    !string.Equals(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(roadTriggerPath), "gps.txt"), gpsFile, StringComparison.OrdinalIgnoreCase) ||
-                    !GpsLowSpeedReview.TryReview(roadTriggerPath, fixes, matched, _ProjectInfo._EndDmi, out var review))
-                {
-                    result.AddDetail("轨迹长度检查未通过（允许差异 ±10%）：" + lengthCheck);
-                    return false;
-                }
-
-                result.AddDetail("长度校验经低速漂移复核通过；匹配坐标与桩号不变。");
-                lengthCheck += " 低速漂移复核：有效行驶区间原始轨迹 " + review.Raw.ToString("F2") +
-                    " 米，匹配轨迹 " + review.Matched.ToString("F2") + " 米，差异 " +
-                    ((review.Matched - review.Raw) / review.Raw * 100).ToString("F2") + "%。";
-                outsideMessage = (outsideMessage ?? "") + "仅在长度校验中排除 " +
-                    review.Excluded.Count + " 个低速区间（UTC）：" + string.Join("、", review.Excluded) + "。";
-            }
-            string lengthMessage = string.Format("同步来源：{0}；GPS 来源：{1}；{2}{3}",
-                result.SyncSource, result.GpsSource, lengthCheck, outsideMessage);
+            string lengthMessage = string.Format("同步来源：{0}；GPS 来源：{1}；{2}", result.SyncSource, result.GpsSource, lengthCheck);
             File.WriteAllLines(GpsMatchOutput("GenerateGPSMessage.txt"), new[] { lengthMessage });
             result.LengthCheck = lengthCheck;
-            result.LengthScope = outsideMessage;
             result.MatchedRows = matchedRows;
             result.Success = true;
             return true;
-        }
-
-        private static double CalculateGpsLengthInWindow(IList<GPSInfo> fixes, DateTime firstSync, DateTime lastSync)
-        {
-            double length = 0;
-            for (int index = 1; index < fixes.Count; index++)
-            {
-                GPSInfo previous = fixes[index - 1];
-                GPSInfo next = fixes[index];
-                DateTime begin = previous._utctime > firstSync ? previous._utctime : firstSync;
-                DateTime end = next._utctime < lastSync ? next._utctime : lastSync;
-                if (begin >= end) continue;
-                GPSInfo first = begin == previous._utctime ? previous : new GPSInfo(previous, next, begin);
-                GPSInfo last = end == next._utctime ? next : new GPSInfo(previous, next, end);
-                length += CalculateHaversineDistance(first._latitude, first._longitude, last._latitude, last._longitude);
-            }
-            return Math.Round(length, 2);
         }
 
         private void GenerateHighAccuracyGps(GpsMatchingResult result)
@@ -10730,56 +10678,61 @@ namespace XRDataProcess
             }
         }
 
-        private static double calGpsLength(string fileName)
+        private static bool TryCheckProjectTrack(string path, double projectDmi, out string note)
         {
-            double gps2MileLength = 0;
-
-            if (File.Exists(fileName))
+            if (!(projectDmi > 0) || double.IsInfinity(projectDmi))
             {
-                string[] gps2mileStrs = File.ReadAllLines(fileName);
-                List<double[]> validPoints = new List<double[]>();
-
-                // 第一步：解析所有有效点
-                foreach (var line in gps2mileStrs)
-                {
-                    string[] strs = line.Split(' ');
-                    if (strs.Length < 4) continue;
-
-                    try
-                    {
-                        double lon = double.Parse(strs[1]);
-                        double lat = double.Parse(strs[2]);
-                        // ele 未使用但保留解析
-                        double ele = double.Parse(strs[3]);
-                        validPoints.Add(new double[2] { lon, lat });
-                    }
-                    catch (FormatException)
-                    {
-                        // 忽略格式错误的数据点
-                        continue;
-                    }
-                }
-
-                // 第二步：计算累积距离
-                if (validPoints.Count >= 2)
-                {
-                    for (int d = 1; d < validPoints.Count; d++)
-                    {
-                        double[] prevPoint = validPoints[d - 1];
-                        double[] currPoint = validPoints[d];
-
-                        double distance = CalculateHaversineDistance(
-                            prevPoint[1], prevPoint[0], // 前一点纬度，经度
-                            currPoint[1], currPoint[0]  // 当前点纬度，经度
-                        );
-
-                        gps2MileLength += distance;
-                    }
-                }
+                note = "工程行驶里程无效。";
+                return false;
             }
 
-            return Math.Round(gps2MileLength, 2);
+            double length = 0, previousLat = 0, previousLon = 0, previousDmi = 0;
+            int count = 0;
+            foreach (string line in File.ReadLines(path))
+            {
+                string[] fields = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length == 0) continue;
+                double lon, lat, dmi;
+                if (fields.Length < 6 || !TryTrackNumber(fields[1], out lon) || !TryTrackNumber(fields[2], out lat) ||
+                    !TryTrackNumber(fields[4], out dmi) || Math.Abs(lon) > 180 || Math.Abs(lat) > 90)
+                {
+                    note = "匹配轨迹包含无效的坐标或累计里程。";
+                    return false;
+                }
+                // 用成果中的实际坐标累计，不借原始 GPS 长度或桩号跨度作为分母。
+                if ((count == 0 && Math.Abs(dmi) > 0.001) || (count > 0 && dmi <= previousDmi))
+                {
+                    note = "匹配轨迹累计里程未从工程起点连续递增。";
+                    return false;
+                }
+                if (count > 0) length += CalculateHaversineDistance(previousLat, previousLon, lat, lon);
+                previousLat = lat;
+                previousLon = lon;
+                previousDmi = dmi;
+                count++;
+            }
+            if (count < 2 || Math.Abs(previousDmi - projectDmi) > 0.001 || !(length > 0) || double.IsInfinity(length))
+            {
+                note = "匹配轨迹不足，或累计里程未覆盖工程终点。";
+                return false;
+            }
+
+            // 阈值在未四舍五入的距离上判断，5% 边界包含在内。
+            double difference = length - projectDmi;
+            bool passed = Math.Abs(difference) <= projectDmi * 0.05 + 1e-8;
+            note = string.Format("工程行驶里程 {0:F2} 米，匹配轨迹 {1:F2} 米，差异 {2:F2}%（限值 ±5%）。",
+                projectDmi, length, difference / projectDmi * 100);
+            if (!passed) note = "工程里程校验未通过：" + note;
+            return passed;
         }
+
+        private static bool TryTrackNumber(string text, out double value)
+        {
+            return (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out value) ||
+                double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value)) &&
+                !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
         private static void RenameFolder(string folderPath, string newName)
         {
             try

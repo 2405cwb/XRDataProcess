@@ -69,7 +69,17 @@ class GpsEmergencyTests
         Check(GpsEmergencyRecovery.Fit(stationary, sync, out reason) == null, "stationary GPS refused");
         if (args.Length > 1)
         {
-            foreach (string mode in new[] { "declined", "approved", "changed", "backup-failed", "validation-failed" })
+            foreach (double measured in new[] { 94.99, 95, 105, 105.01 })
+            {
+                Directory.CreateDirectory(args[1]);
+                string track = Path.Combine(args[1], "boundary-GPS2Mile.txt");
+                double latitude = measured * 180.0 / (6371000.0 * Math.PI);
+                File.WriteAllLines(track, new[] { "070000000 0 0 0 0 1000",
+                    "070010000 0 " + latitude.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " 0 100 1100" });
+                Check(SingleProject.CheckProjectTrackForTest(track, 100) == (measured >= 95 && measured <= 105),
+                    "project ±5% boundary " + measured);
+            }
+            foreach (string mode in new[] { "declined", "approved", "changed", "backup-failed", "validation-failed", "out-of-range-length" })
             {
                 string folder = Path.Combine(args[1], "transaction-" + mode + "-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder);
                 var candidate = GpsEmergencyRecovery.Fit(Gps(), Sync(), out reason);
@@ -80,8 +90,15 @@ class GpsEmergencyTests
                 if (mode == "changed") File.WriteAllText(input, "changed");
                 if (mode == "backup-failed") File.WriteAllText(Path.Combine(folder, "GpsEmergencyBackup"), "blocks directory");
                 if (mode == "validation-failed") candidate.MappedLines = new[] { "invalid" };
+                if (mode == "out-of-range-length")
+                {
+                    var tail = candidate.MappedLines.Last().Split(' ');
+                    tail[2] = "30.02";
+                    candidate.MappedLines[candidate.MappedLines.Length - 1] = string.Join(" ", tail);
+                }
                 var result = new GpsMatchingResult { EmergencyPlan = candidate };
                 var project = new SingleProject { _DataDir = new DirectoryInfo(folder) };
+                project._ProjectInfo._EndDmi = sync.Last()._dmi;
                 project.ApplyEmergencyGpsRecoveryAsync(result, mode != "declined").GetAwaiter().GetResult();
                 if (mode == "approved")
                 {

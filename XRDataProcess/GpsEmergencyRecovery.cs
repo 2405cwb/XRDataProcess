@@ -118,8 +118,6 @@ namespace XRDataProcess
             plan.SyncLines = syncLines.ToArray(); plan.MappedLines = mapped.ToArray(); plan.GpsLines = gps.Select(x => x.ToString()).ToArray();
             plan.RawLength = distances.Last();
             plan.MappedLength = Enumerable.Range(1, mappedPoints.Count - 1).Sum(i => Distance(mappedPoints[i - 1], mappedPoints[i]));
-            if (plan.MappedLength < plan.RawLength * 0.9 || plan.MappedLength > plan.RawLength * 1.1)
-            { reason = "估算后的轨迹长度仍未通过检查。"; return null; }
             return plan;
         }
     }

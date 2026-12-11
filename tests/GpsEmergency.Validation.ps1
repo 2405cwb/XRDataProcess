@@ -10,17 +10,18 @@ function SourcePart([string]$start, [string]$end) {
     return $source.Substring($a,$b-$a)
 }
 $types = SourcePart '    public class GPSInfo' '    public class ExcelGPS'
-$length = SourcePart '        private static double calGpsLength' '        private static void RenameFolder'
+$length = SourcePart '        private static bool TryCheckProjectTrack' '        private static void RenameFolder'
 $distance = SourcePart '        internal static double CalculateHaversineDistance' '        /// 拼接全景图像'
 # 复用真实解析、长度计算、拟合和提交代码；只替换窗体及日志数据容器，避免初始化业务工程。
 $stub = @'
 using System; using System.IO; using System.Linq; using System.Collections.Generic;
 namespace XRDataProcess {
-public partial class SingleProject { public DirectoryInfo _DataDir;
+public partial class SingleProject { public DirectoryInfo _DataDir; public ProjectStub _ProjectInfo = new ProjectStub(); public static bool CheckProjectTrackForTest(string path, double length) { string note; return TryCheckProjectTrack(path, length, out note); }
 '@
 $stub += $length + $distance + '}' + $types
 $stub += @'
-class GpsMatchingResult {
+public class ProjectStub { public double _EndDmi; }
+class GpsMatchingResult { public string LengthCheck;
  public GpsEmergencyPlan EmergencyPlan; public string SyncSource="test", GpsSource="test";
  public int MatchedRows; public bool Success, EmergencyUsed; public List<string> Details=new List<string>();
  public void AddDetail(string text) { Details.Add(text); }

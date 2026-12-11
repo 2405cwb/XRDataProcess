@@ -49,9 +49,11 @@ namespace XRDataProcess
                     File.WriteAllLines(Path.Combine(_DataDir.FullName, "GPSTime2Dmi.txt"), plan.SyncLines);
                     File.WriteAllLines(Path.Combine(_DataDir.FullName, "GPSInfo.txt"), plan.GpsLines);
                     File.WriteAllLines(Path.Combine(_DataDir.FullName, "GPS2Mile.txt"), plan.MappedLines);
-                    double raw = calGpsLength(Path.Combine(_DataDir.FullName, "GPSInfo.txt"));
-                    double mapped = calGpsLength(Path.Combine(_DataDir.FullName, "GPS2Mile.txt"));
-                    if (raw <= 0 || mapped < raw * 0.9 || mapped > raw * 1.1) throw new IOException("恢复后的轨迹长度验证失败。");
+                    string lengthCheck;
+                    if (!TryCheckProjectTrack(Path.Combine(_DataDir.FullName, "GPS2Mile.txt"), _ProjectInfo._EndDmi, out lengthCheck))
+                        throw new IOException(lengthCheck);
+                    result.LengthCheck = lengthCheck;
+                    note += Environment.NewLine + lengthCheck;
                     // 高精度成果未按估算时间重建，不能保留旧文件让下游误用。
                     string high = Path.Combine(_DataDir.FullName, "HighGps2Mile.txt");
                     if (File.Exists(high)) File.Delete(high);

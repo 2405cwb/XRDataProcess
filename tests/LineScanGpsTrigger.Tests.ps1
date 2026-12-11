@@ -1,4 +1,4 @@
-﻿param([string]$CustomerProject, [string]$LowSpeedCustomerProject)
+﻿param([string]$CustomerProject, [string]$MileageCaseRoot)
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path $PSScriptRoot -Parent
 $source = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/SingleProject.cs'))
@@ -19,8 +19,6 @@ $classes = Get-SourceSection '    public class SynTrigInfo' '    public class Da
 $parser = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/LineScanGpsTriggerParser.cs'))
 $recovery = [IO.File]::ReadAllText((Join-Path $workspace "XRDataProcess/GpsEmergencyRecovery.cs"))
 $recovery = $recovery.Substring($recovery.IndexOf("namespace XRDataProcess"))
-$review = [IO.File]::ReadAllText((Join-Path $workspace "XRDataProcess/GpsLowSpeedReview.cs"))
-$review = $review.Substring($review.IndexOf("namespace XRDataProcess"))
 $parser = $parser.Substring($parser.IndexOf('namespace XRDataProcess'))
 $model = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/GpsMatchingBatchDialog.cs'))
 $a = $model.IndexOf('    internal sealed class GpsMatchingRound')
@@ -77,9 +75,9 @@ $testCode = @'
 public static class LineScanParserTests {
     public static int Checks;
     private static void Check(bool ok, string message) { Checks++; if (!ok) throw new Exception(message); }
-    public static void VerifyStopReview(string root)
+    public static void VerifyProjectLength(string root)
     {
-        foreach (string scenario in new[] { "normal", "parked", "excursion", "gap", "offset", "head-uncovered", "tail-uncovered" })
+        foreach (string scenario in new[] { "normal", "parked", "length-over", "length-under", "gap", "offset", "head-uncovered", "tail-uncovered" })
         {
             string project = Path.Combine(root, scenario);
             string syn = Directory.CreateDirectory(Path.Combine(project, "RoadImg", "SYN")).FullName;
@@ -95,10 +93,9 @@ public static class LineScanParserTests {
                 bool stationary = second > 30 && second <= 30 + pause;
                 if (scenario == "gap" && stationary && second >= 44 && second <= 56) continue;
                 int frame = stationary ? 30 : second > 30 ? second - pause : second;
-                double lat = 20 + frame * 0.00108;
+                double scale = scenario == "length-over" ? 1.06 : scenario == "length-under" ? 0.94 : 1.0;
+                double lat = 20 + frame * 0.00108 * scale;
                 double lon = 21.1 + (stationary && second % 2 != 0 ? 0.0018 : 0);
-                if (scenario == "excursion" && stationary)
-                    lon += Math.Max(0, 1.0 - Math.Abs(second - 65) / 12.0) * 0.016;
                 gps.Add(string.Format(CultureInfo.InvariantCulture,
                     "$GPGGA,{0:HHmmss}.00,30{1:00.00000},N,103{2:00.00000},E,1,09,0.96,545.4,M,-29.9,M,,*74",
                     start.AddSeconds(second), lat, lon));
@@ -110,9 +107,12 @@ public static class LineScanParserTests {
             probe._ProjectInfo._DataDate = "20261101";
             probe._ProjectInfo._EndDmi = 200;
             var result = probe.MappingGPS2MileAsync().GetAwaiter().GetResult();
-            Check(result.Success == (scenario == "normal" || scenario == "parked"), scenario + ": wrong verdict");
-            Check(result.Details.Any(note => note.Contains("低速漂移复核通过")) == (scenario == "parked"),
-                scenario + ": review incorrectly used or not used");
+            Check(result.Success == (scenario == "normal" || scenario == "parked" || scenario == "gap"), scenario + ": wrong verdict");
+            if (scenario.StartsWith("length-"))
+            {
+                Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
+                    .Any(note => note.Contains("工程里程校验未通过")), scenario + ": project length error missing");
+            }
             if (scenario.EndsWith("-uncovered"))
             {
                 Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
@@ -165,7 +165,7 @@ public static class LineScanParserTests {
     }
 }
 '@
-Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $recovery + $review.Replace('SingleProject.CalculateHaversineDistance', 'GpsPipelineProbe.CalculateHaversineDistance') + $testCode)
+Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $recovery + $testCode)
 [LineScanParserTests]::Run()
 Write-Output ('Parser checks passed: ' + [LineScanParserTests]::Checks)
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('XR-LineScanGps-' + [guid]::NewGuid().ToString('N'))
@@ -249,29 +249,35 @@ try {
         Get-Content -LiteralPath (Join-Path $copy 'GenerateGPSMessage.txt')
         Write-Output ('Customer mapping rows: ' + $mapping.Count + '; first trigger: ' + $mapping[1] + '; last: ' + $mapping[-1])
     }
-    [LineScanParserTests]::VerifyStopReview($tempRoot)
-    'Normal, parked drift, real excursion, GPS gap, time offset and uncovered endpoints: PASS'
-    if ($LowSpeedCustomerProject) {
-        $copy = Join-Path $tempRoot 'low-speed-customer'
-        $syn = Join-Path $copy 'RoadImg/SYN'
-        [IO.Directory]::CreateDirectory($syn) | Out-Null
-        foreach ($name in 'gps.txt','trigger.txt') {
-            Copy-Item -LiteralPath (Join-Path $LowSpeedCustomerProject ('RoadImg/SYN/' + $name)) -Destination $syn
+    [LineScanParserTests]::VerifyProjectLength($tempRoot)
+    'Project ±5%, parked drift, time offset and uncovered endpoints: PASS'
+    if ($MileageCaseRoot) {
+        foreach ($case in @(@('C771',534,0,$false),@('C998',652,327,$true),@('CF07',94,48,$true))) {
+            $prefix,$length,$expectedRows,$expected = $case
+            $project = Get-ChildItem -LiteralPath $MileageCaseRoot -Directory -Filter "$prefix*" | Select-Object -First 1
+            if (!$project) { throw "缺少样本：$prefix" }
+            $copy = Join-Path $tempRoot $prefix
+            $syn = Join-Path $copy 'RoadImg/SYN'
+            [IO.Directory]::CreateDirectory($syn) | Out-Null
+            foreach ($name in 'gps.txt','trigger.txt') {
+                Copy-Item -LiteralPath (Join-Path $project.FullName ('RoadImg/SYN/' + $name)) -Destination $syn
+            }
+            $probe = [GpsPipelineProbe]::new($copy)
+            $probe._Setting.equipType = 1
+            $probe._ProjectInfo._EndDmi = $length
+            $probe._ProjectInfo._DataDate = if($prefix -eq 'CF07'){'20261111'}else{'20261101'}
+            $result = $probe.MappingGPS2MileAsync().GetAwaiter().GetResult()
+            if ($result.Success -ne $expected) {throw "$prefix 匹配判定不符"}
+            $mappedPath = Join-Path $copy 'GPS2Mile.txt'
+            if (!$expected) {
+                if (Test-Path -LiteralPath $mappedPath) {throw "$prefix 发布了缺少定位的成果"}
+            } else {
+                $mapped = @(Get-Content -LiteralPath $mappedPath)
+                if ($mapped.Count -ne $expectedRows -or !$mapped[-1].EndsWith(" $length $length")) {throw "$prefix 匹配范围或行数不符"}
+                Get-Content -LiteralPath (Join-Path $copy 'GenerateGPSMessage.txt')
+            }
+            "$prefix success=$($result.Success) rows=$expectedRows"
         }
-        $probe = [GpsPipelineProbe]::new($copy)
-        $probe._Setting.equipType = 1
-        $probe._ProjectInfo._EndDmi = 652
-        $probe._ProjectInfo._DataDate = '20261101'
-        $result = $probe.MappingGPS2MileAsync().GetAwaiter().GetResult()
-        if (!$result.Success -or (($result.Details -join '|') -notmatch '低速漂移复核通过') -or $result.GpsSource -ne 'RoadImg\SYN\gps.txt') {
-            throw ('C998 路面匹配未通过低速漂移复核：' + ($result.Details -join ' | '))
-        }
-        $mapped = @(Get-Content -LiteralPath (Join-Path $copy 'GPS2Mile.txt'))
-        if ($mapped.Count -ne 327 -or !$mapped[-1].EndsWith(' 652 652')) {
-            throw 'C998 复核改变了匹配行数或终点'
-        }
-        Get-Content -LiteralPath (Join-Path $copy 'GenerateGPSMessage.txt')
-        'C998 road low-speed review: PASS'
     }
     if ([MessageBox]::Count -ne 0) { throw '匹配过程中出现了业务弹窗' }
     Write-Output 'Per-project modal messages: 0'
