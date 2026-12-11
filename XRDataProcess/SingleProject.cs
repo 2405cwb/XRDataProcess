@@ -10374,44 +10374,25 @@ namespace XRDataProcess
                 ReportGpsMatchingIssue("有效同步记录不足，无法计算轨迹。");
                 return false;
             }
-            bool isfind = false;
-            List<DataIdx> SynIdx = new List<DataIdx>();
+            // 仅在真实 GPS 定位之间插值。同步首尾缺少覆盖时，拒绝整组候选，避免把估算轨迹当成全程成果。
             for (i = 0; i < utc_dmi_len; ++i)
             {
-                isfind = false;
+                DateTime time = GPSMileList[i]._gpsinfo._utctime;
                 for (j = 1; j < gps_len; ++j)
                 {
-                    if (DateTime.Compare(GPSInfoList[j - 1]._utctime, GPSMileList[i]._gpsinfo._utctime) <= 0
-                        && DateTime.Compare(GPSInfoList[j]._utctime, GPSMileList[i]._gpsinfo._utctime) > 0)
+                    if (GPSInfoList[j - 1]._utctime <= time && time <= GPSInfoList[j]._utctime &&
+                        GPSInfoList[j - 1]._utctime < GPSInfoList[j]._utctime)
                     {
-                        DateTime temp = GPSMileList[i]._gpsinfo._utctime;
-                        GPSMileList[i]._gpsinfo = new GPSInfo(GPSInfoList[j - 1], GPSInfoList[j], temp);
+                        GPSMileList[i]._gpsinfo = new GPSInfo(GPSInfoList[j - 1], GPSInfoList[j], time);
                         GPSMileStrList.Add(GPSMileList[i].ToString());
-
-                        isfind = true;
                         break;
                     }
                 }
-                if (!isfind)
+                if (j == gps_len)
                 {
-                    if (DateTime.Compare(GPSInfoList[0]._utctime, GPSMileList[i]._gpsinfo._utctime) > 0)
-                    {
-                        DateTime temp = GPSMileList[i]._gpsinfo._utctime;
-                        GPSMileList[i]._gpsinfo = new GPSInfo(GPSInfoList[0], GPSInfoList[1], temp);
-                        GPSMileStrList.Add(GPSMileList[i].ToString());
-                    }
-
-                    if (DateTime.Compare(GPSInfoList[GPSInfoList.Count - 1]._utctime, GPSMileList[i]._gpsinfo._utctime) <= 0)
-                    {
-                        DateTime temp = GPSMileList[i]._gpsinfo._utctime;
-                        GPSMileList[i]._gpsinfo = new GPSInfo(GPSInfoList[GPSInfoList.Count - 2], GPSInfoList[GPSInfoList.Count - 1], temp);
-                        GPSMileStrList.Add(GPSMileList[i].ToString());
-                    }
+                    ReportGpsMatchingIssue($"GPS 定位未覆盖同步时刻 {time:HH:mm:ss.fff} UTC（累计里程 {GPSMileList[i]._dmi:F2} 米），不能插值。");
+                    return false;
                 }
-                //if (GPSMileList[i].ToString() == "034628354 103.7594347 27.0869667 1402.98 3706 3661")
-                //{
-
-                //}
             }
 
             if (GPSMileStrList.Count == GPSMileList.Count)

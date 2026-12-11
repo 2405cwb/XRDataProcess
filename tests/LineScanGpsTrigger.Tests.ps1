@@ -79,7 +79,7 @@ public static class LineScanParserTests {
     private static void Check(bool ok, string message) { Checks++; if (!ok) throw new Exception(message); }
     public static void VerifyStopReview(string root)
     {
-        foreach (string scenario in new[] { "normal", "parked", "excursion", "gap", "offset" })
+        foreach (string scenario in new[] { "normal", "parked", "excursion", "gap", "offset", "head-uncovered", "tail-uncovered" })
         {
             string project = Path.Combine(root, scenario);
             string syn = Directory.CreateDirectory(Path.Combine(project, "RoadImg", "SYN")).FullName;
@@ -91,6 +91,7 @@ public static class LineScanParserTests {
             var gps = new List<string>();
             for (int second = 0; second <= 100 + pause; second++)
             {
+                if ((scenario == "head-uncovered" && second < 2) || (scenario == "tail-uncovered" && second > 98 + pause)) continue;
                 bool stationary = second > 30 && second <= 30 + pause;
                 if (scenario == "gap" && stationary && second >= 44 && second <= 56) continue;
                 int frame = stationary ? 30 : second > 30 ? second - pause : second;
@@ -112,6 +113,12 @@ public static class LineScanParserTests {
             Check(result.Success == (scenario == "normal" || scenario == "parked"), scenario + ": wrong verdict");
             Check(result.Details.Any(note => note.Contains("低速漂移复核通过")) == (scenario == "parked"),
                 scenario + ": review incorrectly used or not used");
+            if (scenario.EndsWith("-uncovered"))
+            {
+                Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
+                    .Any(note => note.Contains("GPS 定位未覆盖同步时刻")), scenario + ": coverage explanation missing");
+                Check(!File.Exists(Path.Combine(project, "GPS2Mile.txt")), scenario + ": incomplete track published");
+            }
             if (result.Success)
             {
                 var rows = File.ReadAllLines(Path.Combine(project, "GPS2Mile.txt"));
@@ -243,7 +250,7 @@ try {
         Write-Output ('Customer mapping rows: ' + $mapping.Count + '; first trigger: ' + $mapping[1] + '; last: ' + $mapping[-1])
     }
     [LineScanParserTests]::VerifyStopReview($tempRoot)
-    'Normal, parked drift, real excursion, GPS gap and time offset: PASS'
+    'Normal, parked drift, real excursion, GPS gap, time offset and uncovered endpoints: PASS'
     if ($LowSpeedCustomerProject) {
         $copy = Join-Path $tempRoot 'low-speed-customer'
         $syn = Join-Path $copy 'RoadImg/SYN'
