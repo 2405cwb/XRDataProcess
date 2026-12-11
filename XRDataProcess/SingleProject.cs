@@ -10184,7 +10184,8 @@ namespace XRDataProcess
         /// UTC时间 经度 纬度 高程 里程 桩号
         /// </summary>
         /// <param name="gpsfile"></param>
-        private bool GetGPSMileMapping(string gps_fname, out double synchronizedLength, out int outsideFixes, out int matchedRows)
+        private bool GetGPSMileMapping(string gps_fname, out double synchronizedLength, out int outsideFixes, out int matchedRows,
+            out List<GPSInfo> GPSInfoList, out List<MapGPSMile> GPSMileList)
         {
             synchronizedLength = 0;
             outsideFixes = 0;
@@ -10195,7 +10196,8 @@ namespace XRDataProcess
             double second = 0;
 
             //解析GPS数据
-            List<GPSInfo> GPSInfoList = new List<GPSInfo>();
+            GPSInfoList = new List<GPSInfo>();
+            GPSMileList = new List<MapGPSMile>();
             List<string> GPSInfoStrs = new List<string>();
             string[] gps_strs = File.ReadAllLines(gps_fname);
             int gps_len = gps_strs.Length;
@@ -10270,7 +10272,6 @@ namespace XRDataProcess
             }
 
             List<string> GPSMileStrList = new List<string>();
-            List<MapGPSMile> GPSMileList = new List<MapGPSMile>();
             string utc_dmi_fname = GpsMatchOutput("GPSTime2Dmi.txt");
             string[] utc_dmi_strs = File.ReadAllLines(utc_dmi_fname);
             int utc_dmi_len = utc_dmi_strs.Length;
@@ -10621,7 +10622,7 @@ namespace XRDataProcess
                         File.Delete(GpsMatchOutput("GPS2Mile.txt"));
                         bool matched;
                         result.AttemptNotes = attempt.Notes;
-                        try { matched = TryMatchGpsCandidate(result, gpsFile); }
+                        try { matched = TryMatchGpsCandidate(result, gpsFile, kind == "Road" ? triggerPath : null); }
                         finally { result.AttemptNotes = null; }
                         if (matched)
                         {
@@ -10657,13 +10658,15 @@ namespace XRDataProcess
                 : "没有可用的时间—里程同步来源，请检查触发记录。");
         }
 
-        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile)
+        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile, string roadTriggerPath)
         {
             double rawLength;
             int outsideFixes, matchedRows;
+            List<GPSInfo> fixes;
+            List<MapGPSMile> matched;
             try
             {
-                if (!GetGPSMileMapping(gpsFile, out rawLength, out outsideFixes, out matchedRows))
+                if (!GetGPSMileMapping(gpsFile, out rawLength, out outsideFixes, out matchedRows, out fixes, out matched))
                 {
                     if (result.AttemptNotes.Count == 0) result.AddDetail("无法完成时间与里程匹配。");
                     return false;
@@ -10683,15 +10686,28 @@ namespace XRDataProcess
             }
             double error = Math.Round((mappedLength - rawLength) / rawLength * 100, 2);
             string lengthCheck = string.Format("同步范围内原始轨迹 {0:F2} 米，匹配轨迹 {1:F2} 米，差异 {2:F2}%。", rawLength, mappedLength, error);
-            string lengthMessage = string.Format("同步来源：{0}；GPS 来源：{1}；{2}", result.SyncSource, result.GpsSource, lengthCheck);
             string outsideMessage = outsideFixes == 0 ? null
                 : string.Format("长度校验已排除同步范围外的 {0} 条 GPS 定位记录。", outsideFixes);
-            if (outsideMessage != null) lengthMessage += outsideMessage;
             if (mappedLength < rawLength * 0.90 || mappedLength > rawLength * 1.10)
             {
-                result.AddDetail("轨迹长度检查未通过（允许差异 ±10%）：" + lengthCheck);
-                return false;
+                // 仅用路面相机本通道的真实触发和 GPS 复核，不放宽普通校验。
+                if (roadTriggerPath == null ||
+                    !string.Equals(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(roadTriggerPath), "gps.txt"), gpsFile, StringComparison.OrdinalIgnoreCase) ||
+                    !GpsLowSpeedReview.TryReview(roadTriggerPath, fixes, matched, _ProjectInfo._EndDmi, out var review))
+                {
+                    result.AddDetail("轨迹长度检查未通过（允许差异 ±10%）：" + lengthCheck);
+                    return false;
+                }
+
+                result.AddDetail("长度校验经低速漂移复核通过；匹配坐标与桩号不变。");
+                lengthCheck += " 低速漂移复核：有效行驶区间原始轨迹 " + review.Raw.ToString("F2") +
+                    " 米，匹配轨迹 " + review.Matched.ToString("F2") + " 米，差异 " +
+                    ((review.Matched - review.Raw) / review.Raw * 100).ToString("F2") + "%。";
+                outsideMessage = (outsideMessage ?? "") + "仅在长度校验中排除 " +
+                    review.Excluded.Count + " 个低速区间（UTC）：" + string.Join("、", review.Excluded) + "。";
             }
+            string lengthMessage = string.Format("同步来源：{0}；GPS 来源：{1}；{2}{3}",
+                result.SyncSource, result.GpsSource, lengthCheck, outsideMessage);
             File.WriteAllLines(GpsMatchOutput("GenerateGPSMessage.txt"), new[] { lengthMessage });
             result.LengthCheck = lengthCheck;
             result.LengthScope = outsideMessage;

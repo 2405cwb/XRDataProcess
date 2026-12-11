@@ -576,6 +576,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="GpsEmergencyRecovery.cs" />
+    <Compile Include="GpsLowSpeedReview.cs" />
     <Compile Include="SingleProject.GpsEmergency.cs">
       <SubType>Form</SubType>
     </Compile>
