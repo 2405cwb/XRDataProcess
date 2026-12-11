@@ -491,19 +491,19 @@ namespace XRDataProcess
             var result = grid.CurrentRow?.Tag as GpsMatchingResult;
             if (running || result == null || result.Success || result.ExceptionTrack == null) return;
             var track = result.ExceptionTrack;
-            string caption = "确认写入";
+            string problem = track.Partial ? "GPS 轨迹不完整。" : "GPS 轨迹长度和工程里程差得太多。";
             using (var confirm = new Form { Text = "确认写入异常轨迹", StartPosition = FormStartPosition.CenterParent,
-                FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(560, 240),
-                MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font })
+                FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(420, 151),
+                MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font, Padding = new Padding(12) })
             {
-                var detailsBox = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-                    ScrollBars = ScrollBars.Vertical, Text = "工程：" + Path.GetFileName(result.ProjectPath) + Environment.NewLine + track.Note };
-                var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, FlowDirection = FlowDirection.RightToLeft };
+                var warning = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
+                    Text = problem + "\r\n\r\n继续会替换工程里的 GPS 轨迹。\r\n提交可能被退回，相关后果由您自行承担。" };
+                var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 32, FlowDirection = FlowDirection.RightToLeft };
                 var cancel = new Button { Text = "取消", AutoSize = true, DialogResult = DialogResult.Cancel };
-                var accept = new Button { Text = caption, AutoSize = true, DialogResult = DialogResult.OK };
-                actions.Controls.Add(cancel);
+                var accept = new Button { Text = "确认写入", AutoSize = true, DialogResult = DialogResult.OK };
                 actions.Controls.Add(accept);
-                confirm.Controls.Add(detailsBox);
+                actions.Controls.Add(cancel);
+                confirm.Controls.Add(warning);
                 confirm.Controls.Add(actions);
                 confirm.CancelButton = cancel;
                 confirm.AcceptButton = cancel;
