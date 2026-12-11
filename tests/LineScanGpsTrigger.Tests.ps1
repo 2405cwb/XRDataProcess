@@ -124,14 +124,34 @@ public static class LineScanParserTests {
                 Check(result.ExceptionTrack != null && !result.ExceptionTrack.Partial, scenario + ": no complete abnormal track");
             if (!result.Success && result.ExceptionTrack != null)
             {
-                bool insideRejected = false;
-                try { result.ExceptionTrack.Save(project, project); }
-                catch (IOException) { insideRejected = true; }
-                Check(insideRejected, scenario + ": export allowed inside original project");
-                string target = result.ExceptionTrack.Save(root, project);
-                Check(File.ReadAllLines(Path.Combine(target, "GPS2Mile.txt")).SequenceEqual(result.ExceptionTrack.Rows) &&
-                    File.ReadAllText(Path.Combine(target, "异常说明.txt")).Contains("提交可能被退回") &&
-                    !File.Exists(Path.Combine(project, "GPS2Mile.txt")), scenario + ": export changed source or lost risk notice");
+                string track = Path.Combine(project, "GPS2Mile.txt");
+                string high = Path.Combine(project, "HighGps2Mile.txt");
+                string note = Path.Combine(project, "GenerateGPSMessage.txt");
+                File.WriteAllText(track, "old track");
+                File.WriteAllText(high, "old high");
+                File.WriteAllText(note, "old note");
+                if (scenario == "head-uncovered")
+                {
+                    string blocked = Directory.CreateDirectory(Path.Combine(root, "write-blocked")).FullName;
+                    Directory.CreateDirectory(Path.Combine(blocked, "GPS2Mile.txt"));
+                    File.WriteAllText(Path.Combine(blocked, "GenerateGPSMessage.txt"), "keep note");
+                    File.WriteAllText(Path.Combine(blocked, "HighGps2Mile.txt"), "keep high");
+                    bool failed = false;
+                    try { result.ExceptionTrack.WriteToProject(blocked); }
+                    catch (IOException) { failed = true; }
+                    Check(failed && Directory.Exists(Path.Combine(blocked, "GPS2Mile.txt")) &&
+                        File.ReadAllText(Path.Combine(blocked, "GenerateGPSMessage.txt")) == "keep note" &&
+                        File.ReadAllText(Path.Combine(blocked, "HighGps2Mile.txt")) == "keep high",
+                        "failed GPS publication did not preserve existing outputs");
+                }
+                string backup = result.ExceptionTrack.WriteToProject(project);
+                Check(File.ReadAllLines(track).SequenceEqual(result.ExceptionTrack.Rows) &&
+                    File.ReadAllText(note).Contains("提交可能被退回") && !result.Success,
+                    scenario + ": write changed verdict or lost track/risk notice");
+                Check(File.ReadAllText(Path.Combine(backup, "GPS2Mile.txt")) == "old track" &&
+                    File.ReadAllText(Path.Combine(backup, "HighGps2Mile.txt")) == "old high" && !File.Exists(high) &&
+                    File.ReadAllText(Path.Combine(backup, "GenerateGPSMessage.txt")) == "old note",
+                    scenario + ": old outputs not recoverable");
             }
             if (result.Success)
             {

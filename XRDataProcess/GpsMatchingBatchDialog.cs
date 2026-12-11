@@ -30,36 +30,78 @@ namespace XRDataProcess
         public bool Partial;
         public string Note;
 
-        public string Save(string parent, string projectPath)
+        public string WriteToProject(string projectPath)
         {
-            string project = Path.GetFullPath(projectPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string root = Path.GetFullPath(parent).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (root.Equals(project, StringComparison.OrdinalIgnoreCase) ||
-                root.StartsWith(project + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("请选择工程目录之外的位置。");
-
-            string id = Guid.NewGuid().ToString("N");
-            string pending = Path.Combine(parent, ".gps-export-" + id);
-            string target = Path.Combine(parent, "GPS异常导出-" + id.Substring(0, 12));
+            string project = Path.GetFullPath(projectPath);
+            if (!Directory.Exists(project)) throw new DirectoryNotFoundException("工程目录不存在。");
+            string track = Path.Combine(project, "GPS2Mile.txt");
+            string note = Path.Combine(project, "GenerateGPSMessage.txt");
+            string high = Path.Combine(project, "HighGps2Mile.txt");
+            var originals = new[] { track, note, high }.Where(File.Exists).ToArray();
+            string backup = null;
+            if (originals.Length > 0)
+            {
+                backup = Path.Combine(project, "GPS匹配备份", "异常写入-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(backup);
+                foreach (string file in originals) File.Copy(file, Path.Combine(backup, Path.GetFileName(file)));
+            }
+            string pending = Path.Combine(project, ".gps-write-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(pending);
-            string track = Path.Combine(pending, "GPS2Mile.txt");
-            string note = Path.Combine(pending, "异常说明.txt");
+            string stagedTrack = Path.Combine(pending, "GPS2Mile.txt");
+            string stagedNote = Path.Combine(pending, "GenerateGPSMessage.txt");
+            bool noteWritten = false, highRemoved = false;
             try
             {
-                File.WriteAllLines(track, Rows, new UTF8Encoding(false));
-                File.WriteAllText(note, "工程：" + Path.GetFileName(project) + Environment.NewLine + Note, new UTF8Encoding(true));
-                Directory.Move(pending, target);
-                return target;
+                File.WriteAllLines(stagedTrack, Rows, new UTF8Encoding(false));
+                File.WriteAllText(stagedNote, "用户确认使用异常 GPS 轨迹（预检未通过）。" + Environment.NewLine + Note +
+                    (backup == null ? "" : Environment.NewLine + "原成果备份：" + backup), new UTF8Encoding(true));
+                // 轨迹最后发布。若替换失败，恢复先写的说明和停用的旧高精度成果。
+                ReplaceOrMove(stagedNote, note);
+                noteWritten = true;
+                if (originals.Contains(high))
+                {
+                    File.Delete(high);
+                    highRemoved = true;
+                }
+                ReplaceOrMove(stagedTrack, track);
+                return backup;
+            }
+            catch (Exception ex)
+            {
+                var errors = new List<string>();
+                if (noteWritten) Restore(note, backup, originals.Contains(note), errors);
+                if (highRemoved) Restore(high, backup, true, errors);
+                if (errors.Count > 0)
+                    throw new IOException(ex.Message + "；恢复失败：" + string.Join("；", errors) + "；备份：" + backup, ex);
+                throw;
             }
             finally
             {
-                if (Directory.Exists(pending))
+                try
                 {
-                    File.Delete(track);
-                    File.Delete(note);
+                    File.Delete(stagedTrack);
+                    File.Delete(stagedNote);
                     Directory.Delete(pending);
                 }
+                catch (IOException) { /* 清理失败不改变已经提交或回退的结果。 */ }
+                catch (UnauthorizedAccessException) { }
             }
+        }
+
+        private static void ReplaceOrMove(string source, string destination)
+        {
+            if (File.Exists(destination)) File.Replace(source, destination, null);
+            else File.Move(source, destination);
+        }
+
+        private static void Restore(string path, string backup, bool existed, List<string> errors)
+        {
+            try
+            {
+                if (existed) File.Copy(Path.Combine(backup, Path.GetFileName(path)), path, true);
+                else File.Delete(path);
+            }
+            catch (Exception ex) { errors.Add(Path.GetFileName(path) + "：" + ex.Message); }
         }
     }
 
@@ -97,7 +139,7 @@ namespace XRDataProcess
             {
                 Rows = rows,
                 Partial = partial,
-                Note = $"{reason}{Environment.NewLine}工程行驶里程 {projectDmi:F2} 米；轨迹覆盖累计里程 {first:F2} 至 {last:F2} 米（{last - first:F2} 米），共 {rows.Length} 条。{Environment.NewLine}同步来源：{SyncSource}；GPS 来源：{GpsSource}。{Environment.NewLine}{risk}{Environment.NewLine}另存不改变原匹配结果；此文件不代表预检通过。"
+                Note = $"{reason}{Environment.NewLine}工程行驶里程 {projectDmi:F2} 米；轨迹覆盖累计里程 {first:F2} 至 {last:F2} 米（{last - first:F2} 米），共 {rows.Length} 条。{Environment.NewLine}同步来源：{SyncSource}；GPS 来源：{GpsSource}。{Environment.NewLine}{risk}{Environment.NewLine}确认后将写入工程 GPS2Mile.txt，原成果先备份；旧高精度结果将停用。写入不代表预检通过。"
             };
         }
 
@@ -189,7 +231,7 @@ namespace XRDataProcess
         private readonly Button stop = new Button();
         private readonly Button export = new Button();
         private readonly Button copy = new Button();
-        private readonly Button exceptionExport = new Button { Text = "导出当前轨迹（含异常）", AutoSize = true, Enabled = false };
+        private readonly Button exceptionExport = new Button { Text = "写入异常轨迹", AutoSize = true, Enabled = false };
         private readonly Button start = new Button { Text = "开始匹配", AutoSize = true };
         private readonly Button diagnostics = new Button { Text = "轨迹诊断", AutoSize = true };
         private bool running;
@@ -449,8 +491,8 @@ namespace XRDataProcess
             var result = grid.CurrentRow?.Tag as GpsMatchingResult;
             if (running || result == null || result.Success || result.ExceptionTrack == null) return;
             var track = result.ExceptionTrack;
-            string caption = track.Partial ? "导出已覆盖区间" : "导出未通过轨迹";
-            using (var confirm = new Form { Text = "确认异常轨迹导出", StartPosition = FormStartPosition.CenterParent,
+            string caption = "确认写入";
+            using (var confirm = new Form { Text = "确认写入异常轨迹", StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(560, 240),
                 MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font })
             {
@@ -468,16 +510,18 @@ namespace XRDataProcess
                 confirm.ActiveControl = cancel;
                 if (confirm.ShowDialog(this) != DialogResult.OK) return;
             }
-            using (var folder = new FolderBrowserDialog { Description = "选择异常轨迹另存目录" })
+            try
             {
-                if (folder.ShowDialog(this) != DialogResult.OK) return;
-                try
-                {
-                    string path = track.Save(folder.SelectedPath, result.ProjectPath);
-                    MessageBox.Show(this, "异常轨迹及说明已另存到：" + path, "GPS 轨迹导出");
-                }
-                catch (Exception ex) { MessageBox.Show(this, "导出失败：" + ex.Message, "GPS 轨迹导出"); }
+                string backup = track.WriteToProject(result.ProjectPath);
+                result.ExceptionTrack = null;
+                result.AddDetail("用户已确认写入 GPS2Mile.txt，预检仍未通过。");
+                grid.CurrentRow.Cells[2].Value = result.Summary;
+                ShowSelectedResult();
+                string text = "已写入工程 GPS2Mile.txt，并在 GenerateGPSMessage.txt 中记录异常。";
+                if (backup != null) text += Environment.NewLine + "原成果备份：" + backup;
+                MessageBox.Show(this, text, "GPS 轨迹写入");
             }
+            catch (Exception ex) { MessageBox.Show(this, "写入失败：" + ex.Message, "GPS 轨迹写入"); }
         }
 
         private void ExportClick(object sender, EventArgs e)
