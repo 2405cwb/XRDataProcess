@@ -112,6 +112,7 @@ namespace XRDataProcess
         public readonly List<GpsDiagnosticPoint> Points = new List<GpsDiagnosticPoint>();
         public readonly List<GpsDiagnosticIssue> Issues = new List<GpsDiagnosticIssue>();
         private readonly Dictionary<string, GpsDiagnosticIssue> latest = new Dictionary<string, GpsDiagnosticIssue>();
+        private DateTime diagnosticDate;
         public int RecordCount;
         public double Length, ContinuousLength;
         public GpsDiagnosticPoint Start => Points.FirstOrDefault();
@@ -136,7 +137,7 @@ namespace XRDataProcess
         public static GpsDiagnosticTrack Read(string name, string path, DateTime date, bool mapped = false,
             IEnumerable<string> lines = null, bool highAccuracy = false)
         {
-            var track = new GpsDiagnosticTrack { Name = name, Source = path, Mapped = mapped };
+            var track = new GpsDiagnosticTrack { Name = name, Source = path, Mapped = mapped, diagnosticDate = date.Date };
             if (lines == null && !File.Exists(path))
             {
                 track.Issue("错误", "文件缺失", path);
@@ -290,8 +291,9 @@ namespace XRDataProcess
                             invalid++;
                             continue;
                         }
-                        DateTime time = (previousTime?.Date ?? Start?.Time.Date ?? DateTime.MinValue).Add(clock.TimeOfDay);
-                        if (previousTime.HasValue && time < previousTime.Value.AddHours(-20)) time = time.AddDays(1);
+                        DateTime time = (previousTime?.Date ?? Start?.Time.Date ?? diagnosticDate).Add(clock.TimeOfDay);
+                        // 比较时间差，避免未知日期回退到最小日期时减 20 小时越界。
+                        if (previousTime.HasValue && (time - previousTime.Value).TotalHours < -20) time = time.AddDays(1);
                         first = first ?? time;
                         void Flag(string type, string detail)
                         {

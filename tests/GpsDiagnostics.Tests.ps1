@@ -1,0 +1,92 @@
+﻿param([string]$CustomerRoot, [string]$ReferenceExe = (Join-Path $PSScriptRoot '../Output/内业数据处理软件.exe'))
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+$csc = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\Roslyn\csc.exe' | Select-Object -First 1
+if (!$csc) { throw '未找到 Roslyn C# 编译器' }
+$reference = (Get-Item -LiteralPath $ReferenceExe).FullName
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('XR-GpsDiagnosticsTests-' + [Guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($temp) | Out-Null
+try {
+    $test = Join-Path $temp 'DiagnosticsTests.cs'
+    @"
+using System;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using XRDataProcess;
+
+static class DiagnosticsTests
+{
+    static int Main(string[] args)
+    {
+        string reference = args[0];
+        AppDomain.CurrentDomain.AssemblyResolve += (s, e) =>
+            new AssemblyName(e.Name).Name == Path.GetFileNameWithoutExtension(reference)
+                ? Assembly.LoadFrom(reference) : null;
+        try { Run(args); return 0; }
+        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void Run(string[] args)
+    {
+        if (args.Length > 2 && !string.IsNullOrWhiteSpace(args[2]))
+        {
+            foreach (string project in Directory.GetDirectories(args[2]))
+            {
+                string date = File.ReadLines(Path.Combine(project, "ProjectInfo.txt"))
+                    .First(line => line.StartsWith("采集日期：")).Substring("采集日期：".Length).Trim();
+                DateTime day = DateTime.ParseExact(date, "yyyyMMdd", CultureInfo.InvariantCulture);
+                foreach (var source in GpsDiagnosticSource.Discover(project).Where(s => s.HasSync))
+                {
+                    var track = GpsDiagnosticTrack.Read(source.Name, source.GpsPath, day);
+                    track.InspectSync(source);
+                    Assert(track.Issues.Any(i => i.Type == "同步原始记录"), "没有同步诊断摘要：" + source.Name);
+                    Console.WriteLine("PASS: {0} / {1} / GPS 点 {2}", Path.GetFileName(project), source.Name, track.Points.Count);
+                }
+            }
+        }
+
+        string trigger = Path.Combine(args[1], "trigger.txt");
+        var input = new GpsDiagnosticSource { Name = "trigger", HasSync = true, TriggerPath = trigger, SyncPath = trigger };
+        DateTime dateKnown = new DateTime(2026, 11, 11);
+        File.WriteAllLines(trigger, new[] { "%XRC,00000001,001624611,00000001,0,0,0", "%XRC,00000002,001623611,00000002,0,0,0" });
+        foreach (var date in new[] { dateKnown, DateTime.MinValue })
+        {
+            var track = GpsDiagnosticTrack.Read("no GPS", null, date, lines: Array.Empty<string>());
+            track.InspectSync(input);
+            Assert(track.Issues.Single(i => i.Type == "同步时间倒退").Point.Time.Date == date, "无 GPS 时同步时间基准错误");
+            Assert(track.Issues.Single(i => i.Type == "同步原始记录").Detail.Contains("有效 2/2"), "丢失有效同步记录");
+        }
+
+        File.WriteAllLines(trigger, new[] { "%XRC,00000001,235959000,00000001,0,0,0", "%XRC,00000003,000001000,00000002,0,0,0" });
+        var midnight = GpsDiagnosticTrack.Read("no GPS", null, dateKnown, lines: Array.Empty<string>());
+        midnight.InspectSync(input);
+        Assert(midnight.Issues.Single(i => i.Type == "触发序号断档").Point.Time == dateKnown.AddDays(1).AddSeconds(1), "跨午夜时间错误");
+        Assert(!midnight.Issues.Any(i => i.Type == "同步时间倒退" || i.Type == "同步中断"), "跨午夜误报");
+        Console.WriteLine("PASS: 缺少有效 GPS 时的同步诊断、未知采集日期、普通倒退和跨午夜");
+    }
+
+    static void Assert(bool ok, string message) { if (!ok) throw new Exception(message); }
+}
+"@ | Set-Content -LiteralPath $test -Encoding UTF8
+    # 将实际距离函数带入独立测试；它是主程序的 internal 成员。
+    $projectSource = [IO.File]::ReadAllText((Join-Path $root 'XRDataProcess/SingleProject.cs'))
+    $start = $projectSource.IndexOf('        internal static double CalculateHaversineDistance(')
+    $end = $projectSource.IndexOf('        public ', $start)
+    $distance = $projectSource.Substring($start, $end - $start)
+    Add-Content -LiteralPath $test -Value ("namespace XRDataProcess { class SingleProject {" + $distance + "} }") -Encoding UTF8
+    $runner = Join-Path $temp 'DiagnosticsTests.exe'
+    & $csc /nologo /target:exe /platform:x64 /langversion:latest "/r:$reference" "/out:$runner" $test (Join-Path $root 'XRDataProcess/GpsDiagnostics.cs')
+    if ($LASTEXITCODE) { throw '编译诊断测试失败' }
+    & $runner $reference $temp $CustomerRoot
+    if ($LASTEXITCODE) { throw 'GPS 轨迹诊断回归失败' }
+} finally {
+    $resolved = [IO.Path]::GetFullPath($temp)
+    if ((Split-Path $resolved -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and (Split-Path $resolved -Leaf) -like 'XR-GpsDiagnosticsTests-*') {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}
