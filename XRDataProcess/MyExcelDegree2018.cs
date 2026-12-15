@@ -438,8 +438,19 @@ namespace XRDataProcess
             }
         }
 
+        // 最后一个桩号仅表示区间终点，不参与指标选择。
+        private static bool NeedsWear(MilePart part)
+        {
+            return part.roaddegree <= 1 && !(_Setting.Is_SnCarve == 1 && part.roadtype == 1);
+        }
+
+        private static bool HasHighGradeSections()
+        {
+            return _RoadPart.Take(_RoadPart.Count - 1).Any(part => part.roaddegree <= 1);
+        }
+
         public static bool InitProData(DirectoryInfo prjdir, ProjectInfo prjinfo, int disval,
-            bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsPBI, bool IsSpeed, bool IsMeanMPD = false, bool IsGeoAlig = false)
+            bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsPBI, bool IsSpeed, bool IsMeanMPD = false, bool IsGeoAlig = false, bool forPqi = false, bool forWear = false)
         {
             _SpeedVal = null;
 
@@ -479,6 +490,18 @@ namespace XRDataProcess
             _RoadPart10.Add(spart);
             _RoadPart1M.Add(spart);
             GlobalExcel.GetAllMilePart(prjdir.FullName, prjinfo, disval, prjinfo._Direction, _RoadGradeStr, ref _RoadPart, RoadDiseaseTypes.roadtypedict, _RoadGradeDict);
+
+            // 按本次出表区间选择数据，不能沿用上一工程或上一次出表的数组。
+            _LMTDMeanVal = _RMTDMeanVal = _CMTDMeanVal = null;
+            _LRutMeanVal = _RRutMeanVal = _SRutMeanVal = null;
+            _SRutDisVal = null;
+            _SRutDisMile = null;
+            _PBIVal = null;
+            if (forPqi)
+            {
+                IsMeanRut = IsPBI = HasHighGradeSections();
+                IsMeanMTD = _RoadPart.Take(_RoadPart.Count - 1).Any(NeedsWear);
+            }
             GlobalExcel.GetMarkInfo(prjinfo, prjdir, _RoadPart, ref _MarkVal);
             if (IsDis)
             {
@@ -486,7 +509,13 @@ namespace XRDataProcess
 
                 if (_Setting.OutRut == 1 || (_Setting.OutRut == 2 && (_RoadGradeDict[prjinfo._RoadGrade] > 1)))
                 {
-                    GlobalExcel.GetRutDisVal(prjinfo, prjdir, _RoadPart1M, ref _SRutDisVal, ref _SRutDisMile);
+                    // 保留显式配置的车辙病害；综合表缺文件时由必需的 RDI 校验负责提示。
+                    string rutRoot = Path.Combine(prjdir.FullName, "Rut");
+                    bool dual = prjinfo._RutMode == 1;
+                    int side = GlobalExcel.PrimaryMeasurementSide(rutRoot, "camera", dual);
+                    if (!forPqi || (File.Exists(Path.Combine(rutRoot, "camera" + side, "orirut.txt")) &&
+                        (!dual || File.Exists(Path.Combine(rutRoot, "camera1", "orirut.txt")))))
+                        GlobalExcel.GetRutDisVal(prjinfo, prjdir, _RoadPart1M, ref _SRutDisVal, ref _SRutDisMile);
                 }
                 GlobalExcel.GetAllDis(prjdir.FullName, prjinfo, prjinfo._Direction, _RoadGradeDict, _SRutDisVal, _SRutDisMile, ref _RoadDisList, ref _RoadRepairList, _rutThresh, _RoadPart);
             }
@@ -516,7 +545,7 @@ namespace XRDataProcess
                 }
                 if (IsMeanMTD&& !_Setting.isGDIriCalculate)
                 {
-                    MTDRes = GlobalExcel.GetMTDMeanVal(prjinfo, prjdir, _RoadPart, ref _LMTDMeanVal, ref _RMTDMeanVal, ref _CMTDMeanVal, _Setting.IsWarning);
+                    MTDRes = GlobalExcel.GetMTDMeanVal(prjinfo, prjdir, _RoadPart, ref _LMTDMeanVal, ref _RMTDMeanVal, ref _CMTDMeanVal, forPqi || forWear || _Setting.IsWarning);
                    
                 }
                 if (IsMeanMPD&& !_Setting.isGDIriCalculate)
@@ -548,6 +577,25 @@ namespace XRDataProcess
             }
 
             if (_Setting.ExcelType == 4 || _Setting.ExcelType == 18 || _Setting.ExcelType == 15) GPSRes = GlobalExcel.GetGPSInfo(prjinfo, prjdir, _RoadPart, ref _GPSInfo);
+
+            if (forPqi || forWear)
+            {
+                // 只报告本表真正缺少的指标，不再扫描无关的 MPD 等文件。
+                var missing = new List<string>();
+                if (forPqi && (!prjinfo._IsIRIMTD || !IRIRes || _LIRIMeanVal == null || (prjinfo._IsDIRIMTD && _Setting.IRIExcelSide != 0 && _RIRIMeanVal == null))) missing.Add("平整度 IRI");
+                if (IsMeanRut && (!prjinfo._IsRut || !RutRes || _SRutMeanVal == null)) missing.Add("车辙");
+                if (IsPBI && (!PBIRes || _PBIVal == null)) missing.Add("跳车");
+                if (IsMeanMTD && (!MTDRes || !prjinfo._IsDIRIMTD || !prjinfo._IsMMTD ||
+                    _LMTDMeanVal == null || _RMTDMeanVal == null || _CMTDMeanVal == null))
+                    missing.Add("构造深度 MTD（左、右、中线）");
+                if (!GPSRes) missing.Add("GPS");
+                if (missing.Count > 0)
+                {
+                    MessageBox.Show(prjdir.Name + "：缺少或无法读取" + string.Join("、", missing) + "数据。");
+                    return false;
+                }
+                return true;
+            }
 
             if (_RoadPart[0].roaddegree <= 1)
             {
@@ -2908,7 +2956,7 @@ namespace XRDataProcess
                 ((MSExcel.Range)_Worksheet.Cells[System.Reflection.Missing.Value, 18]).EntireColumn.Delete();
                 ((MSExcel.Range)_Worksheet.Cells[System.Reflection.Missing.Value, 17]).EntireColumn.Delete();
             }
-            if (prjinfo._RoadGrade != "高速公路" && prjinfo._RoadGrade != "一级公路")
+            if (!HasHighGradeSections())
             {
                 for (int i = 0; i < 6; ++i)
                 {
@@ -2982,194 +3030,122 @@ namespace XRDataProcess
                     _PCIGrade[roadpart[i].roaddegree][1],
                     _PCIGrade[roadpart[i].roaddegree][2],
                     _PCIGrade[roadpart[i].roaddegree][3]);
-                #region 判断是否没有平整度文件夹
-        
-                //判断是否存在IRIMTD文件夹 
-                string iriDirPath = prjinfo._PrjPath + "\\IRIMTD";
-                if (Directory.Exists(iriDirPath))
+                //IRI
+                if (prjinfo._IsDIRIMTD)
                 {
-                    //IRI
-                    if (prjinfo._IsDIRIMTD)
+                    if (LIRIVal == null)
                     {
-                        if (LIRIVal == null)
+                        throw new Exception("目前该工程不具备左平整度数据请检查！");
+                    }
+                    if (_Setting.IRIExcelSide == 2)
+                    {
+                        if (RIRIVal == null)
                         {
-                            throw new Exception("目前该工程不具备左平整度数据请检查！");
+                            throw new Exception("目前该工程不具备右平整度数据请检查！");
                         }
-                        if (_Setting.IRIExcelSide == 2)
+                        if (_Setting.RQIJudgeType == 0)
                         {
-                            if (RIRIVal == null)
-                            {
-                                throw new Exception("目前该工程不具备右平整度数据请检查！");
-                            }
-                            if (_Setting.RQIJudgeType == 0)
-                            {
-                                irival = Math.Round((LIRIVal[i] + RIRIVal[i]) * 0.5, 5);
-                            }
-                            else if (_Setting.RQIJudgeType == 1)
-                            {
-                                irival = Math.Round(Math.Max(LIRIVal[i], RIRIVal[i]), 5);
-                            }
+                            irival = Math.Round((LIRIVal[i] + RIRIVal[i]) * 0.5, 5);
                         }
-                        else if (_Setting.IRIExcelSide == 0)
+                        else if (_Setting.RQIJudgeType == 1)
                         {
-                            irival = Math.Round(LIRIVal[i], 5);
-                        }
-                        else if (_Setting.IRIExcelSide == 1)
-                        {
-                            irival = Math.Round(RIRIVal[i], 5);
+                            irival = Math.Round(Math.Max(LIRIVal[i], RIRIVal[i]), 5);
                         }
                     }
-                    else
+                    else if (_Setting.IRIExcelSide == 0)
                     {
                         irival = Math.Round(LIRIVal[i], 5);
                     }
-                    trqival = 100 / (1 + _RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][0] * Math.Exp(_RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][1] * irival));
-                    vallist[rowcnt, colcnt] = trqival;
-                    colcnt++;
-                    vallist[rowcnt, colcnt++] = string.Format("=IF(F{0}>={1},\"优\",IF(F{0}>={2},\"良\",IF(F{0}>={3},\"中\",IF(F{0}>={4},\"次\",\"差\"))))",
-                        rowcnt + 3,
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][0],
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][1],
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][2],
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][3]);
-                    //Rut
-                    if (prjinfo._IsRut && SRutVal != null && SRutVal.Length > 0)
+                    else if (_Setting.IRIExcelSide == 1)
                     {
-                     
-                            rutval = SRutVal[i];
-                            rutval = Math.Round(rutval, 5);
-                        
-                        double rdival = 0;
-                        if (rutval <= _RDIRD[0][1])
-                        {
-                            rdival = _RDIRD[0][0] - _RDIa[0] * rutval;
-                        }
-                        else if (rutval <= _RDIRD[1][1])
-                        {
-                            rdival = _RDIRD[1][0] - _RDIa[1] * (rutval - _RDIRD[0][1]);
-                        }
-                        else
-                        {
-                            rdival = 0;
-                        }
-                        // if(roadpart[i].roadtype==)
-                        vallist[rowcnt, colcnt++] = rdival;
-                        vallist[rowcnt, colcnt++] = string.Format("=IF(H{0}>={1},\"优\",IF(H{0}>={2},\"良\",IF(H{0}>={3},\"中\",IF(H{0}>={4},\"次\",\"差\"))))",
-                            rowcnt + 3,
-                            _RDIGrade[roadpart[i].roaddegree][0],
-                            _RDIGrade[roadpart[i].roaddegree][1],
-                            _RDIGrade[roadpart[i].roaddegree][2],
-                            _RDIGrade[roadpart[i].roaddegree][3]);
-                    }
-                    else
-                    {
-                        colcnt = colcnt + 2;
-                    }
-                    //PBI
-                    if (prjinfo._IsIRIMTD && PBVal != null && PBVal.Length > 0)
-                    {
-                        vallist[rowcnt, colcnt++] = string.Format("=IF((100-{0}*{1}-{2}*{3}-{4}*{5})>0,(100-{0}*{1}-{2}*{3}-{4}*{5}),0)",
-                            PBVal[i][1], _PBIScore[1],
-                            PBVal[i][2], _PBIScore[2],
-                            PBVal[i][3], _PBIScore[3]);
-                        vallist[rowcnt, colcnt++] = string.Format("=IF(J{0}>={1},\"优\",IF(J{0}>={2},\"良\",IF(J{0}>={3},\"中\",IF(J{0}>={4},\"次\",\"差\"))))",
-                            rowcnt + 3,
-                            _PBIGrade[roadpart[i].roaddegree][0],
-                            _PBIGrade[roadpart[i].roaddegree][1],
-                            _PBIGrade[roadpart[i].roaddegree][2],
-                            _PBIGrade[roadpart[i].roaddegree][3]);
-                    }
-                    else
-                    {
-                        colcnt = colcnt + 2;
-                    }
-
-                    //PWI
-                    if (prjinfo._IsIRIMTD && CMTDVal != null && CMTDVal.Length > 0)
-                    {
-
-                        wrval = 100 * (CMTDVal[i] - Math.Min(LMTDVal[i], RMTDVal[i])) / CMTDVal[i];
-                        wrval = wrval > 100 ? 100 : (wrval < 0 ? 100 : wrval);
-
-                        if (CMTDVal[i] == 0 || (CMTDVal[i] - Math.Min(LMTDVal[i], RMTDVal[i]) < 0))
-                        {
-                            wrval = 0;
-                        }
-                        vallist[rowcnt, colcnt++] = string.Format("=IF((100-{0}*POWER({1},{2}))>0,(100-{0}*POWER({1},{2})),0)", _PWIa[0], wrval, _PWIa[1]);
-                        vallist[rowcnt, colcnt++] = string.Format("=IF(L{0}>={1},\"优\",IF(L{0}>={2},\"良\",IF(L{0}>={3},\"中\",IF(L{0}>={4},\"次\",\"差\"))))",
-                            rowcnt + 3,
-                            _PWIGrade[roadpart[i].roaddegree][0],
-                            _PWIGrade[roadpart[i].roaddegree][1],
-                            _PWIGrade[roadpart[i].roaddegree][2],
-                            _PWIGrade[roadpart[i].roaddegree][3]);
-                    }
-                    else
-                    {
-                        colcnt = colcnt + 2;
+                        irival = Math.Round(RIRIVal[i], 5);
                     }
                 }
                 else
                 {
-                    vallist[rowcnt, colcnt] =100;
-                    colcnt=13;
-
-                    vallist[rowcnt, colcnt++] = string.Format("=IF(F{0}>={1},\"优\",IF(F{0}>={2},\"良\",IF(F{0}>={3},\"中\",IF(F{0}>={4},\"次\",\"差\"))))",
-                        rowcnt + 3,
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][0],
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][1],
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][2],
-                        _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][3]);
-                    //Rut
-                    if (prjinfo._IsRut && SRutVal != null && SRutVal.Length > 0)
+                    irival = Math.Round(LIRIVal[i], 5);
+                }
+                trqival = 100 / (1 + _RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][0] * Math.Exp(_RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][1] * irival));
+                vallist[rowcnt, colcnt] = trqival;
+                colcnt++;
+                vallist[rowcnt, colcnt++] = string.Format("=IF(F{0}>={1},\"优\",IF(F{0}>={2},\"良\",IF(F{0}>={3},\"中\",IF(F{0}>={4},\"次\",\"差\"))))",
+                    rowcnt + 3,
+                    _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][0],
+                    _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][1],
+                    _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][2],
+                    _RQIGrade[roadpart[i].roaddegree][roadpart[i].roadtype][3]);
+                //Rut
+                if (roadpart[i].roaddegree <= 1 && prjinfo._IsRut && SRutVal != null && SRutVal.Length > 0)
+                {
+                    rutval = Math.Round(SRutVal[i], 5);
+                    double rdival = 0;
+                    if (rutval <= _RDIRD[0][1])
                     {
-                        //rutval = Math.Max(LRutVal[i], RRutVal[i]);
-                        rutval = SRutVal[i];
-                        rutval = Math.Round(rutval, 5);
-
-                        double rdival = 0;
-                        if (rutval <= _RDIRD[0][1])
-                        {
-                            rdival = _RDIRD[0][0] - _RDIa[0] * rutval;
-                        }
-                        else if (rutval <= _RDIRD[1][1])
-                        {
-                            rdival = _RDIRD[1][0] - _RDIa[1] * (rutval - _RDIRD[0][1]);
-                        }
-                        else
-                        {
-                            rdival = 0;
-                        }
-                        // if(roadpart[i].roadtype==)
-                        vallist[rowcnt, colcnt++] = rdival;
-                        vallist[rowcnt, colcnt++] = string.Format("=IF(H{0}>={1},\"优\",IF(H{0}>={2},\"良\",IF(H{0}>={3},\"中\",IF(H{0}>={4},\"次\",\"差\"))))",
-                            rowcnt + 3,
-                            _RDIGrade[roadpart[i].roaddegree][0],
-                            _RDIGrade[roadpart[i].roaddegree][1],
-                            _RDIGrade[roadpart[i].roaddegree][2],
-                            _RDIGrade[roadpart[i].roaddegree][3]);
+                        rdival = _RDIRD[0][0] - _RDIa[0] * rutval;
+                    }
+                    else if (rutval <= _RDIRD[1][1])
+                    {
+                        rdival = _RDIRD[1][0] - _RDIa[1] * (rutval - _RDIRD[0][1]);
                     }
                     else
                     {
-                        colcnt = colcnt + 2;
+                        rdival = 0;
                     }
-                    vallist[rowcnt, colcnt++] = 100;
+                    // if(roadpart[i].roadtype==)
+                    vallist[rowcnt, colcnt++] = rdival;
+                    vallist[rowcnt, colcnt++] = string.Format("=IF(H{0}>={1},\"优\",IF(H{0}>={2},\"良\",IF(H{0}>={3},\"中\",IF(H{0}>={4},\"次\",\"差\"))))",
+                        rowcnt + 3,
+                        _RDIGrade[roadpart[i].roaddegree][0],
+                        _RDIGrade[roadpart[i].roaddegree][1],
+                        _RDIGrade[roadpart[i].roaddegree][2],
+                        _RDIGrade[roadpart[i].roaddegree][3]);
+                }
+                else
+                {
+                    colcnt = colcnt + 2;
+                }
+                //PBI
+                if (roadpart[i].roaddegree <= 1 && prjinfo._IsIRIMTD && PBVal != null && PBVal.Length > 0)
+                {
+                    vallist[rowcnt, colcnt++] = string.Format("=IF((100-{0}*{1}-{2}*{3}-{4}*{5})>0,(100-{0}*{1}-{2}*{3}-{4}*{5}),0)",
+                        PBVal[i][1], _PBIScore[1],
+                        PBVal[i][2], _PBIScore[2],
+                        PBVal[i][3], _PBIScore[3]);
                     vallist[rowcnt, colcnt++] = string.Format("=IF(J{0}>={1},\"优\",IF(J{0}>={2},\"良\",IF(J{0}>={3},\"中\",IF(J{0}>={4},\"次\",\"差\"))))",
-                          rowcnt + 3,
-                          _PBIGrade[roadpart[i].roaddegree][0],
-                          _PBIGrade[roadpart[i].roaddegree][1],
-                          _PBIGrade[roadpart[i].roaddegree][2],
-                          _PBIGrade[roadpart[i].roaddegree][3]);
+                        rowcnt + 3,
+                        _PBIGrade[roadpart[i].roaddegree][0],
+                        _PBIGrade[roadpart[i].roaddegree][1],
+                        _PBIGrade[roadpart[i].roaddegree][2],
+                        _PBIGrade[roadpart[i].roaddegree][3]);
+                }
+                else
+                {
+                    colcnt = colcnt + 2;
+                }
 
-                    vallist[rowcnt, colcnt++] =100;
+                //PWI
+                if (NeedsWear(roadpart[i]))
+                {
+
+                    wrval = 100 * (CMTDVal[i] - Math.Min(LMTDVal[i], RMTDVal[i])) / CMTDVal[i];
+                    wrval = wrval > 100 ? 100 : (wrval < 0 ? 100 : wrval);
+
+                    if (CMTDVal[i] == 0 || (CMTDVal[i] - Math.Min(LMTDVal[i], RMTDVal[i]) < 0))
+                    {
+                        wrval = 0;
+                    }
+                    vallist[rowcnt, colcnt++] = string.Format("=IF((100-{0}*POWER({1},{2}))>0,(100-{0}*POWER({1},{2})),0)", _PWIa[0], wrval, _PWIa[1]);
                     vallist[rowcnt, colcnt++] = string.Format("=IF(L{0}>={1},\"优\",IF(L{0}>={2},\"良\",IF(L{0}>={3},\"中\",IF(L{0}>={4},\"次\",\"差\"))))",
                         rowcnt + 3,
                         _PWIGrade[roadpart[i].roaddegree][0],
                         _PWIGrade[roadpart[i].roaddegree][1],
                         _PWIGrade[roadpart[i].roaddegree][2],
                         _PWIGrade[roadpart[i].roaddegree][3]);
-
                 }
-                #endregion
+                else
+                {
+                    colcnt = colcnt + 2;
+                }
 
                 //pqi  =IF(P54="沥青",ROUND((0.35*D54+0.3*F54+0.15*IF(EXACT(H54,"-"),0,H54)+0.1*IF(EXACT(J54,"-"),0,J54)+0.1*IF(EXACT(L54,"-"),0,L54))/(0.35+0.3+0.15+0.1+0.1),5),ROUND((0.5*D54+0.3*F54+0*IF(EXACT(H54,"-"),0,H54)+0.1*IF(EXACT(J54,"-"),0,J54)+0.1*IF(EXACT(L54,"-"),0,L54))/(0.5+0.3+0+0.1+0.1),5))
                 if (roadpart[i].roaddegree <= 1)
@@ -5115,7 +5091,7 @@ namespace XRDataProcess
                     _RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][0], _RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][1], rowcnt + 2);
 
                 //跳车相关
-                if (prjinfo._IsIRIMTD)
+                if (roadpart[i].roaddegree <= 1)
                 {
                     PBObj[rowcnt, 0] = PBVal[i][1];
                     PBObj[rowcnt, 1] = PBVal[i][2];
@@ -5125,34 +5101,17 @@ namespace XRDataProcess
                 }
 
                 //构造深度相关              
-                if (prjinfo._IsDIRIMTD)
+                if (NeedsWear(roadpart[i]))
                 {
                     MTDObj[rowcnt, 0] = LMTDVal[i];
                     MTDObj[rowcnt, 1] = RMTDVal[i];
-
-                    //wrval = wrval > 100 ? 100 : (wrval < 0 ? 100 : wrval);
-                    if (CMTDVal != null)
-                    {
-                        MTDObj[rowcnt, 2] = CMTDVal[i];
-                        //计算磨耗WR
-                        if (CMTDVal[i] == 0)
-                        {
-                            MTDObj[rowcnt, 3] = 0;
-                        }
-                        else
-                        {
-                            MTDObj[rowcnt, 3] = string.Format("=IF(WR!L{0}-MIN(WR!J{0},WR!K{0})>0, 100*(WR!L{0}-MIN(WR!J{0},WR!K{0}))/WR!L{0},0)", rowcnt + 2);
-                        }
-                    }
+                    MTDObj[rowcnt, 2] = CMTDVal[i];
+                    MTDObj[rowcnt, 3] = string.Format("=IF(WR!L{0}>0,MAX(0,100*(WR!L{0}-MIN(WR!J{0},WR!K{0}))/WR!L{0}),0)", rowcnt + 2);
+                    PWIObj[rowcnt, 0] = string.Format("=100-{0}*POWER(WR!M{1},{2})", _PWIa[0], rowcnt + 2, _PWIa[1]);
                 }
-                else
-                {
-                    MTDObj[rowcnt, 0] = LMTDVal[i];
-                }
-                PWIObj[rowcnt, 0] = string.Format("=100-{0}*POWER(WR!M{1},{2})", _PWIa[0], rowcnt + 2, _PWIa[1]);
 
                 //车辙相关
-                if (prjinfo._IsRut)
+                if (roadpart[i].roaddegree <= 1)
                 {
                     RutObj[rowcnt, 0] = LRutVal[i];
                     RutObj[rowcnt, 1] = RRutVal[i];
@@ -5351,7 +5310,7 @@ namespace XRDataProcess
                     _RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][0], _RQIa[roadpart[i].roaddegree][roadpart[i].roadtype][1], rowcnt + 2);
 
                 //跳车相关
-                if (prjinfo._IsIRIMTD)
+                if (roadpart[i].roaddegree <= 1)
                 {
                     PBObj[rowcnt, 0] = PBVal[i][1];
                     PBObj[rowcnt, 1] = PBVal[i][2];
@@ -5361,34 +5320,17 @@ namespace XRDataProcess
                 }
 
                 //构造深度相关              
-                if (prjinfo._IsDIRIMTD)
+                if (NeedsWear(roadpart[i]))
                 {
                     MTDObj[rowcnt, 0] = LMTDVal[i];
                     MTDObj[rowcnt, 1] = RMTDVal[i];
-
-                    //wrval = wrval > 100 ? 100 : (wrval < 0 ? 100 : wrval);
-                    if (CMTDVal != null)
-                    {
-                        MTDObj[rowcnt, 2] = CMTDVal[i];
-                        //计算磨耗WR
-                        if (CMTDVal[i] == 0)
-                        {
-                            MTDObj[rowcnt, 3] = 0;
-                        }
-                        else
-                        {
-                            MTDObj[rowcnt, 3] = string.Format("=IF(WR!L{0}-MIN(WR!J{0},WR!K{0})>0, 100*(WR!L{0}-MIN(WR!J{0},WR!K{0}))/WR!L{0},0)", rowcnt + 2);
-                        }
-                    }
+                    MTDObj[rowcnt, 2] = CMTDVal[i];
+                    MTDObj[rowcnt, 3] = string.Format("=IF(WR!L{0}>0,MAX(0,100*(WR!L{0}-MIN(WR!J{0},WR!K{0}))/WR!L{0}),0)", rowcnt + 2);
+                    PWIObj[rowcnt, 0] = string.Format("=100-{0}*POWER(WR!M{1},{2})", _PWIa[0], rowcnt + 2, _PWIa[1]);
                 }
-                else
-                {
-                    MTDObj[rowcnt, 0] = LMTDVal[i];
-                }
-                PWIObj[rowcnt, 0] = string.Format("=100-{0}*POWER(WR!M{1},{2})", _PWIa[0], rowcnt + 2, _PWIa[1]);
 
                 //车辙相关
-                if (prjinfo._IsRut)
+                if (roadpart[i].roaddegree <= 1)
                 {
                     RutObj[rowcnt, 0] = LRutVal[i];
                     RutObj[rowcnt, 1] = RRutVal[i];
@@ -5401,20 +5343,35 @@ namespace XRDataProcess
                 //PQI
                 if (roadpart[i].roaddegree <= 1)
                 {
-                    PQIObj[rowcnt, 0] = string.Format("=ROUND(({1}*(PCI!J{0})+{2}*(RQI!J{0})+{3}*(RDI!J{0})+{4}*(PBI!J{0})+{5}*(PWI!J{0}))/({1}+{2}+{3}+{4}+{5}),5)",
+                    if (_Setting.Is_SnCarve == 1 && roadpart[i].roadtype == 1)//有刻槽,并且是水泥，pwi不参与计算
+                    {
+                        PQIObj[rowcnt, 0] = string.Format("=ROUND(({1}*(PCI!J{0})+{2}*(RQI!J{0})+{3}*(RDI!J{0})+{4}*(PBI!J{0}))/({1}+{2}+{3}+{4}),5)",
+                                rowcnt + 2,
+                                _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][0],
+                                _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][1],
+                                _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][2],
+                                _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][3]);
+                    }
+                    else
+                    {
+                        PQIObj[rowcnt, 0] = string.Format("=ROUND(({1}*(PCI!J{0})+{2}*(RQI!J{0})+{3}*(RDI!J{0})+{4}*(PBI!J{0})+{5}*(PWI!J{0}))/({1}+{2}+{3}+{4}+{5}),5)",
                             rowcnt + 2,
                             _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][0],
                             _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][1],
                             _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][2],
                             _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][3],
                             _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][4]);
+
+                    }
+
                 }
                 else
                 {
                     PQIObj[rowcnt, 0] = string.Format("=ROUND(({1}*(PCI!J{0})+{2}*(RQI!J{0}))/({1}+{2}),5)",
-                            rowcnt + 2,
-                            _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][0],
-                            _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][1]);
+                                rowcnt + 2,
+                                _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][0],
+                                _PQIW[roadpart[i].roaddegree][roadpart[i].roadtype][1]);
+
                 }
 
                 ++rowcnt;

@@ -7792,10 +7792,8 @@ namespace XRDataProcess
                 {
                     for (int i = 0; i < xlslen[1].Length; ++i)
                     {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, true))
+                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], false, false, true, false, false, true, forWear: true))
                             MyExcelDegree2018.OutputPWI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[1][i]);
-                        else
-                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[2])
@@ -7840,10 +7838,8 @@ namespace XRDataProcess
                 {
                     for (int i = 0; i < xlslen[5].Length; ++i)
                     {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, true, true, true, true))
+                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], true, true, true, true, true, true, forPqi: true))
                             MyExcelDegree2018.OutputPQI(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[5][i]);
-                        else
-                            ShowReportDataLoadError();
                     }
                 }
                 if (IsOutputxls[6])
@@ -8022,7 +8018,7 @@ namespace XRDataProcess
 
                 for (int i = 0; i < xlslen[0].Length; ++i)
                 {
-                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false))
+                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, true, true, true, true, false, forPqi: true))
                     {
                         MyExcelDegree2018.OutputGPSRoad(excelApp, xlspath, _ProjectInfo, _DataDir, xlslen[0][i]);
 
@@ -8041,8 +8037,6 @@ namespace XRDataProcess
                             MyExcelDegree2018.OutputGPSPanoImg(excelApp, xlspath, _ProjectInfo, _DataDir);
                         }
                     }
-                    else
-                        ShowReportDataLoadError();
                 }
             }
             else if (_Setting.ExcelType == 5)

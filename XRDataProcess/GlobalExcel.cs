@@ -5006,6 +5006,7 @@ namespace XRDataProcess
              
             if (lval != null) lval = null;
             if (rval != null) rval = null;
+            cval = null;
             if (!prjinfo._IsIRIMTD) return false;
 
             string[] LMTDsr = null;
