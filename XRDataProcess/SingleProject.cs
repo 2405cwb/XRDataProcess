@@ -10868,7 +10868,9 @@ namespace XRDataProcess
                 fnames.Add(@"\IRIMTD\DAQ1\IRI_1000m.txt");
                 fnames.Add(@"\IRIMTD\DAQ0\PavementBump.txt");
                 fnames.Add(@"\IRIMTD\DAQ1\PavementBump.txt");
+                fnames.Add(@"\IRIMTD\DAQ0\ReSample100.txt");
                 fnames.Add(@"\IRIMTD\DAQ0\ReSample250.txt");
+                fnames.Add(@"\IRIMTD\DAQ1\ReSample100.txt");
                 fnames.Add(@"\IRIMTD\DAQ1\ReSample250.txt");
                 fnames.Add(@"\IRIMTD\DAQ0\Speed_10m.txt");
                 fnames.Add(@"\IRIMTD\DAQ1\Speed_10m.txt");
@@ -10970,6 +10972,7 @@ namespace XRDataProcess
             fnames.Add(@"\IRIMTD\DAQ0\Coeff.dat");
             fnames.Add(@"\IRIMTD\DAQ0\IRI_100.txt");
             fnames.Add(@"\IRIMTD\DAQ0\PavementBump.txt");
+            fnames.Add(@"\IRIMTD\DAQ0\ReSample100.txt");
             fnames.Add(@"\IRIMTD\DAQ0\ReSample250.txt");
             fnames.Add(@"\IRIMTD\DAQ0\Resample.txt");
             fnames.Add(@"\IRIMTD\DAQ0\resample.txt");
@@ -10980,6 +10983,7 @@ namespace XRDataProcess
             fnames.Add(@"\IRIMTD\DAQ1\Coeff.dat");
             fnames.Add(@"\IRIMTD\DAQ1\IRI_100.txt");
             fnames.Add(@"\IRIMTD\DAQ1\PavementBump.txt");
+            fnames.Add(@"\IRIMTD\DAQ1\ReSample100.txt");
             fnames.Add(@"\IRIMTD\DAQ1\ReSample250.txt");
             fnames.Add(@"\IRIMTD\DAQ1\resample.txt");
             fnames.Add(@"\IRIMTD\SYN0\gps.txt");

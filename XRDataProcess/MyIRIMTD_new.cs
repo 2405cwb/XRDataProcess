@@ -1160,6 +1160,33 @@ namespace XRDataProcess
         }
 
 
+        // 先写好本通道的新抽样文件，再清理另一间隔的历史结果。
+        private static void WriteResampledProfile(string source, string[] lines, int stride, double interval)
+        {
+            if (stride <= 0) throw new ArgumentOutOfRangeException("stride");
+            int millimeters = Convert.ToInt32(interval * 1000);
+            string directory = Path.GetDirectoryName(source);
+            string target = Path.Combine(directory, "ReSample" + millimeters + ".txt");
+            string temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var writer = new StreamWriter(temp))
+                {
+                    for (int i = 0; i < lines.Length; i += stride)
+                        writer.WriteLine(lines[i]);
+                }
+                if (File.Exists(target))
+                    File.Replace(temp, target, null);
+                else
+                    File.Move(temp, target);
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
+            File.Delete(Path.Combine(directory, millimeters == 100 ? "ReSample250.txt" : "ReSample100.txt"));
+        }
+
         /// <summary>
         /// 生成路面平整度，国际平整度指数四分之一车轮算法，tIRI_距离.txt
         /// </summary>
@@ -1424,20 +1451,7 @@ namespace XRDataProcess
             swspeed.Close();
             fwspeed.Close();
 
-            //250mm抽样
-            savefname = fpath.Replace(fname, string.Format("ReSample250.txt", vallen));
-            fw = new FileStream(savefname, FileMode.Create);
-            sw = new StreamWriter(fw);
-            len = sdata.Length;
-            for (int i = 0; i < len; ++i)
-            {
-                if (i % qplusenum == 0)
-                {
-                    sw.WriteLine(sdata[i], Encoding.UTF8);
-                }
-            }
-            sw.Close();
-            fw.Close();
+            WriteResampledProfile(fpath, sdata, qplusenum, DeltLen);
         }
 
 
@@ -1685,19 +1699,7 @@ namespace XRDataProcess
             sw.Close();
             fw.Close();
 
-            // 步骤9: 生成250mm抽样文件
-            savefname = fpath.Replace(fname, string.Format("ReSample250.txt", vallen));
-            fw = new FileStream(savefname, FileMode.Create);
-            sw = new StreamWriter(fw);
-            for (int i = 0; i < sdata.Length; ++i)
-            {
-                if (i % qplusenum == 0)
-                {
-                    sw.WriteLine(sdata[i], Encoding.UTF8);
-                }
-            }
-            sw.Close();
-            fw.Close();
+            WriteResampledProfile(fpath, sdata, qplusenum, DeltLen);
         }
 
 
@@ -2263,20 +2265,7 @@ namespace XRDataProcess
             swspeed.Close();
             fwspeed.Close();
 
-            //250mm抽样
-            savefname = fpath.Replace(fname, string.Format("ReSample250.txt", vallen));
-            fw = new FileStream(savefname, FileMode.Create);
-            sw = new StreamWriter(fw);
-            len = sdata.Length;
-            for (int i = 0; i < len; ++i)
-            {
-                if (i % qplusenum == 0)
-                {
-                    sw.WriteLine(sdata[i], Encoding.UTF8);
-                }
-            }
-            sw.Close();
-            fw.Close();
+            WriteResampledProfile(fpath, sdata, qplusenum, DeltLen);
         }
         private static float[] LaserFilter(float[] InputArray)
         {
@@ -2727,20 +2716,7 @@ namespace XRDataProcess
             swspeed.Close();
             fwspeed.Close();
 
-            //250mm抽样
-            savefname = fpath.Replace(fname, string.Format("ReSample250.txt", vallen));
-            fw = new FileStream(savefname, FileMode.Create);
-            sw = new StreamWriter(fw);
-            len = sdata.Length;
-            for (int i = 0; i < len; ++i)
-            {
-                if (i % qplusenum == 0)
-                {
-                    sw.WriteLine(sdata[i], Encoding.UTF8);
-                }
-            }
-            sw.Close();
-            fw.Close();
+            WriteResampledProfile(fpath, sdata, qplusenum, DeltLen);
         }
         private const string rootcoeffname = "/CoeffVal/IRM";
         //将原始激光电压值转换为激光测距值
@@ -3083,20 +3059,7 @@ namespace XRDataProcess
             swspeed.Close();
             fwspeed.Close();
 
-            //250mm抽样
-            savefname = fpath.Replace(fname, string.Format("ReSample250.txt", vallen));
-            fw = new FileStream(savefname, FileMode.Create);
-            sw = new StreamWriter(fw);
-            len = sdata.Length;
-            for (int i = 0; i < len; ++i)
-            {
-                if (i % qplusenum == 0)
-                {
-                    sw.WriteLine(sdata[i], Encoding.UTF8);
-                }
-            }
-            sw.Close();
-            fw.Close();
+            WriteResampledProfile(fpath, sdata, qplusenum, DeltLen);
         }
 
         //计算路面跳车
