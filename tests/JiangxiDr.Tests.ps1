@@ -21,6 +21,29 @@ $report.GetMethod('LoadXlsParm').Invoke($null,@())
 $config = (TypeOf 'RoadConfig').GetMethod('GetInstance').Invoke($null,@())
 SetField $config 'DetectWidth' ([double]3.2)
 
+# 从旧的多区间设置打开实际报表窗口；江西十项必须选中 10，普通报表仍可改。
+SetField $settings 'IsExcel' ([bool[]]::new(32))
+SetField $settings 'LenExcel' ([string[]](@('100,1000') * 32))
+$formType = TypeOf '导出路面报表区间'
+foreach ($case in @(@('DegreeRoad2018',21,6),@('RuralRoadlowLevel',13,4),@('DegreeRoad2018',19,2))) {
+    SetField $settings 'ParmStyle' ([Enum]::Parse($settingType.GetField('ParmStyle').FieldType,$case[0]))
+    SetField $settings 'ExcelType' $case[1]
+    $form = [Activator]::CreateInstance($formType,[object[]]@(1,$null))
+    try {
+        $form.Show()
+        $panel = $formType.GetField('tableLayoutPanel1',$flags).GetValue($form)
+        $combos = @($panel.Controls | Where-Object { $_ -is [Windows.Forms.ComboBox] -and [int]$_.Tag -ge 0 -and $_.Visible })
+        if ($combos.Count -ne $case[2]) { throw "可见区间数不符：$($case[0]) $($combos.Count)" }
+        foreach ($c in $combos) {
+            if ($case[1] -eq 19) {
+                if (!$c.Enabled -or $c.Text -ne '100,1000') { throw '普通报表区间受影响' }
+            } elseif ($c.Enabled -or $c.SelectedItem -ne '10') { throw "未锁定10米：$($c.Name)" }
+        }
+    } finally { $form.Dispose() }
+}
+SetField $settings 'ParmStyle' ([Enum]::Parse($settingType.GetField('ParmStyle').FieldType,'RuralRoadlowLevel'))
+'PASS: 江西10项区间均可见、选中10且禁用，普通报表保留原区间'
+
 $project = [Runtime.Serialization.FormatterServices]::GetUninitializedObject((TypeOf 'ProjectInfo'))
 SetField $project '_RoadCode' 'Y161360603'
 SetField $project '_Direction' -1

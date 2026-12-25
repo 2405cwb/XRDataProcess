@@ -8437,64 +8437,46 @@ namespace XRDataProcess
                 _Setting.banMarkSign = false;
                 if (IsOutputxls[0])
                 {
-                    for (int i = 0; i < xlslen[0].Length; ++i)
-                    {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[0][i], true, false, false, false, false, true))
-                            MyExcelDegree2018.江西公路沥青病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
-                        else
-                            ShowReportDataLoadError();
-                    }
+                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, true, false, false, false, false, true))
+                        MyExcelDegree2018.江西公路沥青病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
+                    else
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[1])
                 {
-                    for (int i = 0; i < xlslen[1].Length; ++i)
-                    {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[1][i], true, false, false, false, false, true))
-                            MyExcelDegree2018.江西公路水泥病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
-                        else
-                            ShowReportDataLoadError();
-                    }
+                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, true, false, false, false, false, true))
+                        MyExcelDegree2018.江西公路水泥病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
+                    else
+                        ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = true;
                 if (IsOutputxls[2])
                 {
-                    for (int i = 0; i < xlslen[2].Length; ++i)
-                    {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[2][i], false, true, false, false, false, true))
-                            MyExcelDegree2018.江西平整度(excelApp, xlspath, _ProjectInfo, _DataDir);
-                        else
-                            ShowReportDataLoadError();
-                    }
+                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, false, true, false, false, false, true))
+                        MyExcelDegree2018.江西平整度(excelApp, xlspath, _ProjectInfo, _DataDir);
+                    else
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[3])
                 {
-                    for (int i = 0; i < xlslen[3].Length; ++i)
-                    {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[3][i], false, false, false, false, false, true, IsMeanMPD: true))
-                            MyExcelDegree2018.江西磨耗(excelApp, xlspath, _ProjectInfo, _DataDir);
-                        else
-                            ShowReportDataLoadError();
-                    }
+                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, false, false, true, IsMeanMPD: true))
+                        MyExcelDegree2018.江西磨耗(excelApp, xlspath, _ProjectInfo, _DataDir);
+                    else
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[4])
                 {
-                    for (int i = 0; i < xlslen[4].Length; ++i)
-                    {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[4][i], false, false, false, false, true, false))
-                            MyExcelDegree2018.江西跳车(excelApp, xlspath, _ProjectInfo, _DataDir);
-                        else
-                            ShowReportDataLoadError();
-                    }
+                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, false, true, false))
+                        MyExcelDegree2018.江西跳车(excelApp, xlspath, _ProjectInfo, _DataDir);
+                    else
+                        ShowReportDataLoadError();
                 }
                 if (IsOutputxls[5])
                 {
-                    for (int i = 0; i < xlslen[5].Length; ++i)
-                    {
-                        if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, xlslen[5][i], false, false, false, true, false, true))
-                            MyExcelDegree2018.江西车辙(excelApp, xlspath, _ProjectInfo, _DataDir);
-                        else
-                            ShowReportDataLoadError();
-                    }
+                    if (MyExcelDegree2018.InitProData(_DataDir, _ProjectInfo, 10, false, false, false, true, false, true))
+                        MyExcelDegree2018.江西车辙(excelApp, xlspath, _ProjectInfo, _DataDir);
+                    else
+                        ShowReportDataLoadError();
                 }
                 _Setting.banMarkSign = false;
             }

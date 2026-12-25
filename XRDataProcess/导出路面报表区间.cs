@@ -85,7 +85,7 @@ namespace XRDataProcess
                     else if (ctl is ComboBox)
                     {
                         ComboBox cbox = ctl as ComboBox;
-                        _Setting.LenExcel[idx] = cbox.Text;
+                        if (cbox.Enabled) _Setting.LenExcel[idx] = cbox.Text;
                     }
                 }
             }
@@ -169,6 +169,13 @@ namespace XRDataProcess
                 default: break;
             }
 
+        }
+
+        private static void ShowFixedTenMetres(ComboBox combo)
+        {
+            combo.SelectedItem = "10";
+            combo.Visible = true;
+            combo.Enabled = false;
         }
 
         private void SetRoad2007ExcelShow(int ExcelType)
@@ -594,7 +601,8 @@ namespace XRDataProcess
                     }
                     else if (ctl is ComboBox combo)
                     {
-                        combo.Visible = IsComboBoxVisible(ExcelType, idx);
+                        if (ExcelType == 21 && _Setting.SelectDrawDis == 0) ShowFixedTenMetres(combo);
+                        else combo.Visible = IsComboBoxVisible(ExcelType, idx);
                     }
                 }
             }
@@ -1530,7 +1538,8 @@ namespace XRDataProcess
                                 else if (ctl is ComboBox)
                                 {
                                     ComboBox cbox = ctl as ComboBox;
-                                    cbox.Visible = !(ExcelType == 13 && idx == 3); // 江西砂石表固定按10米输出。
+                                    if (ExcelType == 13) ShowFixedTenMetres(cbox);
+                                    else cbox.Visible = true;
                                 }
 
                             } 
