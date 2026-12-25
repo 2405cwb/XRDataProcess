@@ -1387,12 +1387,13 @@ namespace XRDataProcess
                     break;
                 case 13:
                     {
-                        int[] tmpidx = { 0, 1, 2 };
+                        int[] tmpidx = { 0, 1, 2, 3 };
                         showidxs = new int[tmpidx.Length];
                         Array.Copy(tmpidx, showidxs, tmpidx.Length);
                         modelNames.Add("低等级沥青路面破损率");
                         modelNames.Add("低等级水泥路面破损率");
                         modelNames.Add("低等级路面平整度");
+                        modelNames.Add("低等级砂石路面破损率");
                     }
                     break;
 
@@ -1529,7 +1530,7 @@ namespace XRDataProcess
                                 else if (ctl is ComboBox)
                                 {
                                     ComboBox cbox = ctl as ComboBox;
-                                    cbox.Visible = true;
+                                    cbox.Visible = !(ExcelType == 13 && idx == 3); // 江西砂石表固定按10米输出。
                                 }
 
                             } 

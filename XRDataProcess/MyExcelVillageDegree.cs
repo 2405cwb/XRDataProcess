@@ -3369,8 +3369,20 @@ namespace XRDataProcess
 
         public static void 江西农村路水泥病害(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
         {
-            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西车检2026\低等级水泥路面破损率.xlsx",
-                System.Windows.Forms.Application.StartupPath);
+            WriteJiangxiSurfaceDamage(excelApp, path, prjinfo, prjdir, roadConfig, "水泥",
+                new[] { "水泥.破碎板", "水泥.裂缝.重", "水泥.错台", "水泥.拱起", "水泥.坑洞", "水泥.露骨" });
+        }
+
+        public static void 江西农村路砂石病害(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
+        {
+            WriteJiangxiSurfaceDamage(excelApp, path, prjinfo, prjdir, roadConfig, "砂石",
+                new[] { "砂石.坑槽", "砂石.沉陷", "砂石.车辙", "砂石.波浪搓板" });
+        }
+
+        private static void WriteJiangxiSurfaceDamage(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig, string surface, string[] areaColumns)
+        {
+            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西车检2026\低等级{1}路面破损率.xlsx",
+                System.Windows.Forms.Application.StartupPath, surface);
 
 
             string[] roadTypeSplit = File.ReadAllLines(prjdir.FullName + "\\RoadTypeInfo.txt");
@@ -3379,7 +3391,7 @@ namespace XRDataProcess
 
             foreach (var line in roadTypeSplit)
             {
-                if (!line.Contains("水泥"))
+                if (!line.Contains(surface))
                 {
                     continue;
                 }
@@ -3390,9 +3402,9 @@ namespace XRDataProcess
                     (startMileD, endMileStrD) = (endMileStrD, startMileD);
                 }
 
-                string Destxls = string.Format(@"{0}\{1}-DR-低等级水泥路面破损-{2}-{3}.xlsx", path, prjinfo._RoadCode + ((prjinfo._Direction > 0) ? "A" : "B"),
+                string Destxls = string.Format(@"{0}\{1}-DR-低等级{4}路面破损-{2}-{3}.xlsx", path, prjinfo._RoadCode + ((prjinfo._Direction > 0) ? "A" : "B"),
                                                                                                 (startMileD).ToString("f3"),
-                                                                                                (endMileStrD).ToString("f3"));
+                                                                                                (endMileStrD).ToString("f3"), surface);
 
                 startMileD *= 1000; endMileStrD *= 1000; // 转为整形形式
                 MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, ReadOnly: true);
@@ -3401,17 +3413,16 @@ namespace XRDataProcess
 
                 var roadpart = _RoadPart;
                 var arrdis = _RoadDisList;
-                int roadType = 1;
+                int roadType = RoadDiseaseTypes.roadtypedict[surface];
                 bool has = false;
 
                 string errlog = prjdir.FullName + "\\errlog.txt";
                 int rowCount = 0;
                 int len = roadpart.Count - 1, dlen = arrdis.Length;
-                object[,] datas = new object[len, 13];
+                object[,] datas = new object[len, 7 + areaColumns.Length];
                 int typeidx = 0;
                 bool res = false;
 
-                string[] areaColumns = { "水泥.破碎板", "水泥.裂缝.重", "水泥.错台", "水泥.拱起", "水泥.坑洞", "水泥.露骨" };
                 for (int i = 0, j = 0; i < len; i++)//i区间索引，j病害索引
                 {
                     int smile = roadpart[i].mile;
@@ -3465,15 +3476,15 @@ namespace XRDataProcess
                             datas[rowCount, 5 + column] = area.ToString("f3");
                         }
 
-                        datas[rowCount, 11] = roadConfig.DetectWidth;
-                        datas[rowCount, 12] = ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength); // 结果示例表中 未格式化输出
+                        datas[rowCount, 5 + areaColumns.Length] = roadConfig.DetectWidth;
+                        datas[rowCount, 6 + areaColumns.Length] = ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength); // 结果示例表中 未格式化输出
                         rowCount++;
                     }
                 }
                 if (has)
                 {
                     int startRow = 5;
-                    MSExcel.Range destrange = _Worksheet.get_Range($"A{startRow}:M{startRow + rowCount - 1}");
+                    MSExcel.Range destrange = _Worksheet.get_Range($"A{startRow}:{(char)('G' + areaColumns.Length)}{startRow + rowCount - 1}");
                     destrange.Value2 = datas;
                     GlobalExcel.SetBorderLine(destrange, 53);
                 }

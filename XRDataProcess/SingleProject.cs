@@ -6357,6 +6357,13 @@ namespace XRDataProcess
                     else
                         ShowReportDataLoadError();
                 }
+                if (IsOutputxls[3])
+                {
+                    if (MyExcelVillageDegree.InitProData(_DataDir, _ProjectInfo, 10, true, false, false, false, false, true))
+                        MyExcelVillageDegree.江西农村路砂石病害(excelApp, xlspath, _ProjectInfo, _DataDir, _RoadConfig);
+                    else
+                        ShowReportDataLoadError();
+                }
                 if (IsOutputxls[2])
                 {
                     _Setting.banMarkSign = true;

@@ -96,11 +96,11 @@ try {
         # 水泥列序按模板取名，轻度裂缝不进入重度列。
         foreach ($part in $parts) { SetField $part 'roadtype' 1 }
         [IO.File]::WriteAllLines((Join-Path $temp 'RoadTypeInfo.txt'),@('0.930-0.900km水泥路面'))
-        function CheckConcrete($reportType,$method,$rows,$expected) {
+        function CheckSurface($reportType,$method,$rows,$expected,$surface="水泥") {
             $marks = [Array]::CreateInstance($diseaseType,$rows.Count)
             for ($n=0;$n -lt $rows.Count;$n++) {
                 $m = [Activator]::CreateInstance($diseaseType)
-                SetField $m 'RoadType' '水泥'; SetField $m 'm_mile' 919
+                SetField $m 'RoadType' $surface; SetField $m 'm_mile' 919
                 SetField $m 'RoadDisType' $rows[$n][0]; SetField $m 'Area' $rows[$n][1]
                 SetField $m 'realwidth' $rows[$n][2]; SetField $m 'realheight' $rows[$n][3]
                 $marks.SetValue($m,$n)
@@ -117,14 +117,19 @@ try {
                 }
             } finally { $book.Close($false) }
         }
-        CheckConcrete $report '江西农村路水泥病害' @(@('破碎板',1,0,0),@('裂缝.轻',8,0,0),@('裂缝.重',2,0,0),@('错台',3,0,0),@('拱起',4,0,0),@('坑洞',5,0,0),@('露骨',6,0,0)) @{F6=1;G6=2;H6=3;I6=4;J6=5;K6=6}
+        CheckSurface $report '江西农村路水泥病害' @(@('破碎板',1,0,0),@('裂缝.轻',8,0,0),@('裂缝.重',2,0,0),@('错台',3,0,0),@('拱起',4,0,0),@('坑洞',5,0,0),@('露骨',6,0,0)) @{F6=1;G6=2;H6=3;I6=4;J6=5;K6=6}
+        foreach ($part in $parts) { SetField $part 'roadtype' 2 }
+        [IO.File]::WriteAllLines((Join-Path $temp 'RoadTypeInfo.txt'),@('0.930-0.900km砂石路面'))
+        CheckSurface $report '江西农村路砂石病害' @(@('坑槽',1,0,0),@('沉陷',2,0,0),@('车辙',3,0,0),@('波浪搓板',4,0,0)) @{D6=0.910;E6=0.920;F6=1;G6=2;H6=3;I6=4;J6=3.2;K6=31.25;K5=0;K7=0} '砂石'
+        foreach ($part in $parts) { SetField $part 'roadtype' 1 }
+        [IO.File]::WriteAllLines((Join-Path $temp 'RoadTypeInfo.txt'),@('0.930-0.900km水泥路面'))
         SetField $settings 'ParmStyle' ([Enum]::Parse($settingType.GetField('ParmStyle').FieldType,'DegreeRoad2018'))
         $types.GetMethod('LoadRoadDisParm').Invoke($null,@())
         $high=TypeOf 'MyExcelDegree2018'
         $high.GetMethod('LoadXlsParm').Invoke($null,@())
         # 原面积合计 8，长边合计 5；DR 应用原面积，不能跟着明细变。
-        CheckConcrete $high '江西公路水泥病害' @(@('唧泥',4,2,1),@('唧泥',4,1,3)) @{N2='唧泥(m)';N5=0;N6=5;N7=0;S6=25}
-        'PASS: 江西 10 m 沥青 DR 两种病害排序、轻重裂缝、其他面积列、空区间及 DR'
+        CheckSurface $high '江西公路水泥病害' @(@('唧泥',4,2,1),@('唧泥',4,1,3)) @{N2='唧泥(m)';N5=0;N6=5;N7=0;S6=25}
+        'PASS: 江西沥青、水泥、砂石实际导出，病害列序、长边、区间和软件DR核对通过'
     } finally { $excel.Quit() }
 } finally {
     $resolved = [IO.Path]::GetFullPath($temp)
