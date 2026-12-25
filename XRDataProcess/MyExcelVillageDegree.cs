@@ -1,5 +1,4 @@
-﻿#define 江西车检2024病害顺序
-using DevExpress.ClipboardSource.SpreadsheetML;
+﻿using DevExpress.ClipboardSource.SpreadsheetML;
 using DevExpress.XtraCharts;
 using DevExpress.XtraCharts.Designer.Native;
 using DevExpress.XtraCharts.Native;
@@ -3247,7 +3246,7 @@ namespace XRDataProcess
         #region 江西农村路
         public static void 江西农村路沥青病害(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
         {
-            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西2024\低等级沥青路面破损率.xlsx",
+            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西车检2026\低等级沥青路面破损率.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
             string[] roadTypeSplit = File.ReadAllLines(prjdir.FullName + "\\RoadTypeInfo.txt");
@@ -3291,7 +3290,7 @@ namespace XRDataProcess
                 bool res = false;
 
                 // 江西模板固定要求重度纵裂、重度横裂、网裂、坑槽和松散，不依赖参数文件的排列。
-                string[] areaColumns = { "沥青.纵向裂缝.重", "沥青.横向裂缝.重", "沥青.网裂", "沥青.坑槽", "沥青.松散" };
+                string[] areaColumns = { "沥青.网裂", "沥青.纵向裂缝.重", "沥青.横向裂缝.重", "沥青.坑槽", "沥青.松散" };
                 for (int i = 0, j = 0; i < len; i++)//i区间索引，j病害索引
                 {
                     int smile = roadpart[i].mile;
@@ -3370,7 +3369,7 @@ namespace XRDataProcess
 
         public static void 江西农村路水泥病害(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
         {
-            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西2024\低等级水泥路面破损率.xlsx",
+            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西车检2026\低等级水泥路面破损率.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
 
@@ -3412,7 +3411,7 @@ namespace XRDataProcess
                 int typeidx = 0;
                 bool res = false;
 
-                int colcnt = 1;
+                string[] areaColumns = { "水泥.破碎板", "水泥.裂缝.重", "水泥.错台", "水泥.拱起", "水泥.坑洞", "水泥.露骨" };
                 for (int i = 0, j = 0; i < len; i++)//i区间索引，j病害索引
                 {
                     int smile = roadpart[i].mile;
@@ -3459,44 +3458,12 @@ namespace XRDataProcess
                             datas[rowCount, 4] = (smile * 0.001).ToString("f3");
                         }
 
-                        colcnt = 5;
-                        double[] area =  new double[colcnt];
-                        for (int dis = 0; dis < RoadDiseaseTypes.roaddis[roadType].Length; dis++)
+                        for (int column = 0; column < areaColumns.Length; column++)
                         {
-#if 江西车检2024病害顺序
-
-                            if (dis==1)
-                            {
-                                continue;
-                            }
-                            datas[rowCount, colcnt++] = RoadDiseaseTypes.roaddis[roadType][dis].totalarea.ToString("f3");
-#else
- if (dis == 1)
-                            { // 不统计轻度裂缝
-                                continue;
-                            }
-                            else if (dis ==0  || dis == 2)
-                            {
-                                datas[rowCount, colcnt++] = RoadDiseaseTypes.roaddis[roadType][dis].totalarea.ToString("f3");
-
-                            }
-                            
-                            else
-                            {
-                                area[dis-3] = RoadDiseaseTypes.roaddis[roadType][dis].totalarea ;
-                            }
-#endif
-
-
+                            double area = RoadDiseaseTypes.DiseaseTypeDict[roadType].TryGetValue(areaColumns[column], out typeidx)
+                                ? RoadDiseaseTypes.roaddis[roadType][typeidx].totalarea : 0;
+                            datas[rowCount, 5 + column] = area.ToString("f3");
                         }
-#if 江西车检2024病害顺序
-#else
- for (int ttt = 0; ttt < 4; ttt++)
-                        {
-                            datas[rowCount, colcnt++] = area[ttt]. ToString("f3");
-                        }
-#endif
-
 
                         datas[rowCount, 11] = roadConfig.DetectWidth;
                         datas[rowCount, 12] = ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength); // 结果示例表中 未格式化输出
@@ -3521,7 +3488,7 @@ namespace XRDataProcess
 
         public static void 江西农村路平整度(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
         {
-            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西2024\低等级路面平整度.xlsx",
+            string srcxls = string.Format(@"{0}\报表模板\低等级农村公路\江西车检2026\低等级路面平整度.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
             string Destxls = string.Format(@"{0}\{1}-IRI-路面平整度-{2}-{3}.xlsx", path, prjinfo._RoadCode + ((prjinfo._Direction > 0) ? "A" : "B"),

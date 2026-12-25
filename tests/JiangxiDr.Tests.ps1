@@ -77,7 +77,7 @@ try {
             $book = $excel.Workbooks.Open($file.FullName)
             try {
                 $sheet = $book.Sheets.Item(1)
-                $expected = [ordered]@{D6=0.910; E6=0.920; F6=0.321; G6=0.203; H6=4.875; I6=0.625; J6=0.15; K6=3.2; L6=(100.0*(0.321+0.202600359*0.8+4.875+0.625+0.15*0.2)/32); F5=0; G5=0; L5=0; F7=0; G7=0; L7=0}
+                $expected = [ordered]@{D6=0.910; E6=0.920; F6=4.875; G6=0.321; H6=0.203; I6=0.625; J6=0.15; K6=3.2; L6=(100.0*(0.321+0.202600359*0.8+4.875+0.625+0.15*0.2)/32); F5=0; G5=0; L5=0; F7=0; G7=0; L7=0}
                 foreach ($entry in $expected.GetEnumerator()) {
                     $actual = $sheet.Range($entry.Key).Value2
                     if ($null -eq $actual -or [Math]::Abs([double]$actual-$entry.Value) -gt 0.0000001) {
@@ -93,6 +93,37 @@ try {
         [Array]::Reverse($asphalt)
         foreach ($key in @($index.Keys)) { $index[$key] = $asphalt.Length - 1 - $index[$key] }
         CheckExport 'reordered'
+        # 水泥列序按模板取名，轻度裂缝不进入重度列。
+        foreach ($part in $parts) { SetField $part 'roadtype' 1 }
+        [IO.File]::WriteAllLines((Join-Path $temp 'RoadTypeInfo.txt'),@('0.930-0.900km水泥路面'))
+        function CheckConcrete($reportType,$method,$rows,$expected) {
+            $marks = [Array]::CreateInstance($diseaseType,$rows.Count)
+            for ($n=0;$n -lt $rows.Count;$n++) {
+                $m = [Activator]::CreateInstance($diseaseType)
+                SetField $m 'RoadType' '水泥'; SetField $m 'm_mile' 919
+                SetField $m 'RoadDisType' $rows[$n][0]; SetField $m 'Area' $rows[$n][1]
+                SetField $m 'realwidth' $rows[$n][2]; SetField $m 'realheight' $rows[$n][3]
+                $marks.SetValue($m,$n)
+            }
+            $reportType.GetField('_RoadDisList',$flags).SetValue($null,$marks)
+            $reportType.GetField('_RoadPart',$flags).SetValue($null,$parts.PSObject.BaseObject)
+            $dest=[IO.Directory]::CreateDirectory((Join-Path $temp $method))
+            $reportType.GetMethod($method).Invoke($null,[object[]]@($excel.PSObject.BaseObject,$dest.FullName,$project,([IO.DirectoryInfo]::new($temp)),$config))
+            $book=$excel.Workbooks.Open((Get-ChildItem $dest.FullName -Filter '*.xlsx').FullName)
+            try {
+                foreach ($e in $expected.GetEnumerator()) {
+                    $v=$book.Sheets.Item(1).Range($e.Key).Value2
+                    if ($null -eq $v -or $v -ne $e.Value) { throw "$method $($e.Key): expected $($e.Value), got $v" }
+                }
+            } finally { $book.Close($false) }
+        }
+        CheckConcrete $report '江西农村路水泥病害' @(@('破碎板',1,0,0),@('裂缝.轻',8,0,0),@('裂缝.重',2,0,0),@('错台',3,0,0),@('拱起',4,0,0),@('坑洞',5,0,0),@('露骨',6,0,0)) @{F6=1;G6=2;H6=3;I6=4;J6=5;K6=6}
+        SetField $settings 'ParmStyle' ([Enum]::Parse($settingType.GetField('ParmStyle').FieldType,'DegreeRoad2018'))
+        $types.GetMethod('LoadRoadDisParm').Invoke($null,@())
+        $high=TypeOf 'MyExcelDegree2018'
+        $high.GetMethod('LoadXlsParm').Invoke($null,@())
+        # 原面积合计 8，长边合计 5；DR 应用原面积，不能跟着明细变。
+        CheckConcrete $high '江西公路水泥病害' @(@('唧泥',4,2,1),@('唧泥',4,1,3)) @{N2='唧泥(m)';N5=0;N6=5;N7=0;S6=25}
         'PASS: 江西 10 m 沥青 DR 两种病害排序、轻重裂缝、其他面积列、空区间及 DR'
     } finally { $excel.Quit() }
 } finally {

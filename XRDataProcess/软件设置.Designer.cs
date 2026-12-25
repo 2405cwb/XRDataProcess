@@ -959,7 +959,7 @@
             this.radioButton36.TabIndex = 20;
             this.radioButton36.TabStop = true;
             this.radioButton36.Tag = "21";
-            this.radioButton36.Text = "江西车检2024";
+            this.radioButton36.Text = "江西车检2026";
             this.radioButton36.UseVisualStyleBackColor = true;
             this.radioButton36.CheckedChanged += new System.EventHandler(this.radioButton36_CheckedChanged);
             // 

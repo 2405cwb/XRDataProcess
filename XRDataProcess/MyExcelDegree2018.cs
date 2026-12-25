@@ -1008,7 +1008,7 @@ namespace XRDataProcess
 
         public static void 江西公路水泥病害(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
         {
-            string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检\高等级水泥路面破损.xlsx",
+            string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检2026\高等级水泥路面破损.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
             string[] roadTypeSplit = File.ReadAllLines(prjdir.FullName + "\\RoadTypeInfo.txt");
@@ -1053,6 +1053,7 @@ namespace XRDataProcess
                     int smile = roadpart[i].mile;
                     int emile = roadpart[i + 1].mile;
                     //统计位于这个区域的病害
+                    double pumpingLength = 0;
                     RoadDiseaseTypes.Clear();
                     while (j < dlen && ((prjinfo._Direction > 0 && arrdis[j].m_mile >= smile && arrdis[j].m_mile < emile)
                           || (prjinfo._Direction < 0 && arrdis[j].m_mile <= smile && arrdis[j].m_mile > emile)))
@@ -1062,6 +1063,8 @@ namespace XRDataProcess
                         if (res)
                         {
                             RoadDiseaseTypes.roaddis[roadpart[i].roadtype][typeidx].totalarea += arrdis[j].Area;
+                            if (arrdis[j].RoadDisType == "唧泥")
+                                pumpingLength += Math.Max(arrdis[j].realwidth, arrdis[j].realheight);
                         }
                         else
                         {
@@ -1115,6 +1118,8 @@ namespace XRDataProcess
                             datas[rowCount, colcnt++] = val.ToString("f3");
                         }
 
+                        // 唧泥明细用实际长边；DR 仍取原面积统计。
+                        datas[rowCount, 13] = pumpingLength.ToString("f3");
                         datas[rowCount, 17] = roadConfig.DetectWidth;
                         datas[rowCount, 18] = ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength); // 结果示例表中 未格式化输出
                         rowCount++;

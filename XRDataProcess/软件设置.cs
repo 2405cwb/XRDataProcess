@@ -936,7 +936,7 @@ namespace XRDataProcess
                     }
                     else if(ttagval == 13)
                     {
-                        tctl.Text = "江西车检2024上传";
+                        tctl.Text = "江西车检2026";
                         tctl.Visible = true;
                     }
                     else if (ttagval == 14)
