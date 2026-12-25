@@ -644,6 +644,7 @@ namespace XRDataProcess
             MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, ReadOnly: true);
             _Workbook.SaveAs(Destxls, AccessMode: XlSaveAsAccessMode.xlNoChange);
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
+            _Worksheet.Name = "Sheet0";
 
             var roadpart = _RoadPart;
             int rowCount = 0;
@@ -705,6 +706,7 @@ namespace XRDataProcess
             MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, ReadOnly: true);
             _Workbook.SaveAs(Destxls, AccessMode: XlSaveAsAccessMode.xlNoChange);
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
+            _Worksheet.Name = "Sheet0";
 
             var roadpart = _RoadPart;
             int rowCount = 0;
@@ -766,6 +768,7 @@ namespace XRDataProcess
             MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, ReadOnly: true);
             _Workbook.SaveAs(Destxls, AccessMode: XlSaveAsAccessMode.xlNoChange);
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
+            _Worksheet.Name = "Sheet0";
 
             var roadpart = _RoadPart;
             int rowCount = 0;
@@ -827,7 +830,10 @@ namespace XRDataProcess
             MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, ReadOnly: true);
             _Workbook.SaveAs(Destxls, AccessMode: XlSaveAsAccessMode.xlNoChange);
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
+            _Worksheet.Name = "Sheet0";
 
+            // 单侧工程的主通道数据位于 _LIRIMeanVal，按实际采集侧写列。
+            bool onlyRight = !prjinfo._IsDIRIMTD && GlobalExcel.PrimaryIriSide(prjinfo, prjdir.FullName) == 1;
             var roadpart = _RoadPart;
             int rowCount = 0;
             int len = roadpart.Count - 1;
@@ -854,9 +860,11 @@ namespace XRDataProcess
                 }
 
                 // 获取并写入平整度
-                datas[rowCount, 5] = _LIRIMeanVal[i].ToString("f2");
-                datas[rowCount, 6] = _RIRIMeanVal[i].ToString("f2");
-                datas[rowCount, 7] = Math.Max(_LIRIMeanVal[i], _RIRIMeanVal[i]).ToString("f2");
+                double left = onlyRight ? 0 : _LIRIMeanVal[i];
+                double right = prjinfo._IsDIRIMTD ? _RIRIMeanVal[i] : onlyRight ? _LIRIMeanVal[i] : 0;
+                datas[rowCount, 5] = left.ToString("f2");
+                datas[rowCount, 6] = right.ToString("f2");
+                datas[rowCount, 7] = Math.Max(left, right).ToString("f2");
 
                 rowCount++;
 

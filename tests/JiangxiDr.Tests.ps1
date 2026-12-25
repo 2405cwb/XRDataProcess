@@ -152,6 +152,31 @@ try {
         $high.GetMethod('LoadXlsParm').Invoke($null,@())
         # 原面积合计 8，长边合计 5；DR 应用原面积，不能跟着明细变。
         CheckSurface $high '江西公路水泥病害' @(@('唧泥',4,2,1),@('唧泥',4,1,3)) @{N2='唧泥(m)';N5=0;N6=5;N7=0;S6=25}
+        foreach ($name in '_LIRIMeanVal','_RIRIMeanVal','_LRutMeanVal','_RRutMeanVal','_LMPDMeanVal','_RMPDMeanVal','_CMPDMeanVal') {
+            $high.GetField($name,$flags).SetValue($null,[double[]]@(1.2,1.2,1.2))
+        }
+        $report.GetField('_LIRIMeanVal',$flags).SetValue($null,[double[]]@(1.2,1.2,1.2))
+        $high.GetField('_PBIVal',$flags).SetValue($null,[int[][]]@(@(0,1,2,3),@(0,1,2,3),@(0,1,2,3)))
+        foreach ($method in '江西磨耗','江西跳车','江西车辙','江西平整度','江西农村路平整度') {
+            $dest=[IO.Directory]::CreateDirectory((Join-Path $temp $method))
+            $arguments=[object[]]@($excel.PSObject.BaseObject,$dest.FullName,$project,$dest)
+            if ($method -eq '江西农村路平整度') {
+                $report.GetMethod($method).Invoke($null,($arguments+@($config)))
+            } else {
+                [IO.Directory]::CreateDirectory((Join-Path $dest.FullName 'IRIMTD/DAQ1')) | Out-Null
+                $high.GetMethod($method).Invoke($null,$arguments)
+            }
+            $book=$excel.Workbooks.Open((Get-ChildItem $dest.FullName -Filter '*.xlsx').FullName)
+            try {
+                $sheet=$book.Sheets.Item(1)
+                if ($sheet.Name -cne 'Sheet0') { throw "$method : $($sheet.Name)" }
+                if ($method -like '*平整度') {
+                    $left=if ($method -eq '江西平整度') {0} else {1.2}
+                    if ([double]$sheet.Range('F3').Value2 -ne $left -or [double]$sheet.Range('G3').Value2 -ne (1.2-$left) -or [double]$sheet.Range('H3').Value2 -ne 1.2) { throw "$method 单侧列值错误" }
+                }
+            } finally { $book.Close($false) }
+        }
+        'PASS: 五张指标表实际页签均为Sheet0，左右单侧IRI及代表值正确'
         'PASS: 江西沥青、水泥、砂石实际导出，病害列序、长边、区间和软件DR核对通过'
     } finally { $excel.Quit() }
 } finally {
