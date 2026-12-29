@@ -9276,7 +9276,7 @@ namespace XRDataProcess
         ///文件格式
         ///GPS时间 里程
         ///每2米一行，第一行的里程从0开始，中间不足的地方用线性插值获取GPS时间
-        private bool GetRoadGPSTime2Dmi(string ImgSource, string triggerPath = null)
+        private bool GetRoadGPSTime2Dmi(string ImgSource, string triggerPath = null, HashSet<double> pauseStarts = null)
         {
             string gpsModelFile = _DataDir.FullName + "\\GPSModel\\gps.txt";
             bool needSub1s = false;
@@ -9813,6 +9813,8 @@ namespace XRDataProcess
                     double otherDmi = nowDmi - preDmi - 2;
                     if (otherDmi >= 50) //人为丢帧超过50m就是暂停采集了
                     {
+                        // 只标记本次实际扣减的断点，不根据 GPS 跳变或时间差推断暂停。
+                        pauseStarts?.Add(preDmi);
                         for (int d = i; d < syntriglist.Count; d++)
                         {
                             double newDmi = syntriglist[d]._trigdmi - otherDmi;
@@ -10151,7 +10153,7 @@ namespace XRDataProcess
         /// UTC时间 经度 纬度 高程 里程 桩号
         /// </summary>
         /// <param name="gpsfile"></param>
-        private bool GetGPSMileMapping(string gps_fname, out int matchedRows, out string[] partialTrack, out string[] clippedSync)
+        private bool GetGPSMileMapping(string gps_fname, HashSet<double> pauseStarts, out int matchedRows, out string[] partialTrack, out string[] clippedSync)
         {
             clippedSync = null;
             matchedRows = 0;
@@ -10344,6 +10346,7 @@ namespace XRDataProcess
                 if (plan == null) ReportGpsMatchingIssue(reason);
                 else
                 {
+                    plan.PauseStarts = pauseStarts;
                     plan.SourceHashes[gps_fname] = GpsEmergencyPlan.Hash(gps_fname);
                     foreach (var input in _gpsSyncInputs) plan.SourceHashes[input] = GpsEmergencyPlan.Hash(input);
                     ReportGpsMatchingIssue(string.Format("时间偏移 {0:F3} 秒，路程拟合均方根误差 {1:F2} 米，最大误差 {2:F2} 米。拟合误差不代表定位精度。", plan.OffsetSeconds, plan.RmsMeters, plan.MaxMeters));
@@ -10494,7 +10497,7 @@ namespace XRDataProcess
             return result;
         }
 
-        private bool TryGpsSync(string kind, GpsMatchingResult result, out GpsMatchingRound round, string triggerPath = null)
+        private bool TryGpsSync(string kind, GpsMatchingResult result, out GpsMatchingRound round, HashSet<double> pauseStarts, string triggerPath = null)
         {
             string name = kind == "Road" ? "路面相机" : kind == "Street" ? "景观相机" :
                 kind == "Rut0" ? "左侧车辙" : kind == "Rut1" ? "右侧车辙" :
@@ -10519,7 +10522,7 @@ namespace XRDataProcess
             result.AttemptNotes = round.Notes;
             try
             {
-                bool ok = triggerPath != null || kind == "Road" || kind == "Street" ? GetRoadGPSTime2Dmi(kind, sourcePath) :
+                bool ok = triggerPath != null || kind == "Road" || kind == "Street" ? GetRoadGPSTime2Dmi(kind, sourcePath, pauseStarts) :
                     kind.StartsWith("Rut") ? GetRutGPSTime2Dmi(kind == "Rut0" ? 0 : 1) :
                     GetIRIGPSTime2Dmi(kind == "IRI0" ? 0 : 1);
                 if (ok)
@@ -10580,7 +10583,8 @@ namespace XRDataProcess
                         : new string[] { null };
                 foreach (string triggerPath in triggerPaths)
                 {
-                    if (!TryGpsSync(kind, result, out var round, triggerPath)) continue;
+                    var pauseStarts = new HashSet<double>();
+                    if (!TryGpsSync(kind, result, out var round, pauseStarts, triggerPath)) continue;
                     anySync = true;
                     foreach (string gpsFile in gpsPaths)
                     {
@@ -10593,7 +10597,7 @@ namespace XRDataProcess
                         File.Delete(GpsMatchOutput("GPS2Mile.txt"));
                         bool matched;
                         result.AttemptNotes = attempt.Notes;
-                        try { matched = TryMatchGpsCandidate(result, gpsFile); }
+                        try { matched = TryMatchGpsCandidate(result, gpsFile, pauseStarts); }
                         finally { result.AttemptNotes = null; }
                         if (matched)
                         {
@@ -10629,20 +10633,20 @@ namespace XRDataProcess
                 : "没有可用的时间—里程同步来源，请检查触发记录。");
         }
 
-        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile)
+        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile, HashSet<double> pauseStarts)
         {
             int matchedRows;
             string lengthCheck;
             try
             {
-                if (!GetGPSMileMapping(gpsFile, out matchedRows, out var partialTrack, out var clippedSync))
+                if (!GetGPSMileMapping(gpsFile, pauseStarts, out matchedRows, out var partialTrack, out var clippedSync))
                 {
                     if (partialTrack != null)
                         result.OfferExceptionTrack(partialTrack, _ProjectInfo._EndDmi, true, "工程首尾缺少 GPS 定位，未覆盖区间没有外推。");
                     if (result.AttemptNotes.Count == 0) result.AddDetail("无法完成时间与里程匹配。");
                     return false;
                 }
-                if (!TryCheckProjectTrack(GpsMatchOutput("GPS2Mile.txt"), _ProjectInfo._EndDmi, out lengthCheck))
+                if (!TryCheckProjectTrack(GpsMatchOutput("GPS2Mile.txt"), _ProjectInfo._EndDmi, out lengthCheck, pauseStarts))
                 {
                     result.AddDetail(lengthCheck);
                     if (lengthCheck.StartsWith("工程里程校验未通过：", StringComparison.Ordinal))
@@ -10748,7 +10752,7 @@ namespace XRDataProcess
             return false;
         }
 
-        private static bool TryCheckProjectTrack(string path, double projectDmi, out string note)
+        private static bool TryCheckProjectTrack(string path, double projectDmi, out string note, HashSet<double> pauseStarts = null)
         {
             if (!(projectDmi > 0) || double.IsInfinity(projectDmi))
             {
@@ -10757,6 +10761,8 @@ namespace XRDataProcess
             }
 
             double length = 0, previousLat = 0, previousLon = 0, previousDmi = 0;
+            double pauseChord = 0, pauseDmi = 0;
+            int pauseCount = 0;
             int count = 0;
             foreach (string line in File.ReadLines(path))
             {
@@ -10775,7 +10781,18 @@ namespace XRDataProcess
                     note = "匹配轨迹累计里程未从工程起点连续递增。";
                     return false;
                 }
-                if (count > 0) length += CalculateHaversineDistance(previousLat, previousLon, lat, lon);
+                if (count > 0)
+                {
+                    double distance = CalculateHaversineDistance(previousLat, previousLon, lat, lon);
+                    // 暂停两侧不属于连续轨迹。只计修正后保留的步长，终点截断时可能不足 2 米。
+                    if (pauseStarts != null && pauseStarts.Contains(previousDmi) && dmi - previousDmi <= 2)
+                    {
+                        pauseCount++;
+                        pauseChord += distance;
+                        pauseDmi += dmi - previousDmi;
+                    }
+                    else length += distance;
+                }
                 previousLat = lat;
                 previousLon = lon;
                 previousDmi = dmi;
@@ -10788,10 +10805,13 @@ namespace XRDataProcess
             }
 
             // 阈值在未四舍五入的距离上判断，5% 边界包含在内。
+            length += pauseDmi;
             double difference = length - projectDmi;
             bool passed = Math.Abs(difference) <= projectDmi * 0.05 + 1e-8;
             note = string.Format("工程行驶里程 {0:F2} 米，匹配轨迹 {1:F2} 米，差异 {2:F2}%（限值 ±5%）。",
                 projectDmi, length, difference / projectDmi * 100);
+            if (pauseCount > 0)
+                note += string.Format(" 暂停 {0} 处，跨段直线距离 {1:F2} 米，按有效里程计入 {2:F2} 米。", pauseCount, pauseChord, pauseDmi);
             if (!passed) note = "工程里程校验未通过：" + note;
             return passed;
         }

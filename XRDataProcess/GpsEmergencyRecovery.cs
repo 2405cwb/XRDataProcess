@@ -13,6 +13,7 @@ namespace XRDataProcess
         public double OffsetSeconds, RmsMeters, MaxMeters;
         public double RawLength, MappedLength;
         public string[] SyncLines, GpsLines, MappedLines;
+        public HashSet<double> PauseStarts;
         public Dictionary<string, string> SourceHashes = new Dictionary<string, string>();
         public Dictionary<string, byte[]> OriginalOutputs;
         public static string Hash(string path)

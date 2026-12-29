@@ -77,15 +77,16 @@ public static class LineScanParserTests {
     private static void Check(bool ok, string message) { Checks++; if (!ok) throw new Exception(message); }
     public static void VerifyProjectLength(string root)
     {
-        foreach (string scenario in new[] { "normal", "parked", "length-over", "length-under", "gap", "offset", "head-uncovered", "tail-uncovered", "head-filled", "tail-filled" })
+        foreach (string scenario in new[] { "normal", "parked", "length-over", "length-under", "gap", "offset", "head-uncovered", "tail-uncovered", "head-filled", "tail-filled", "detour", "unmarked-jump", "detour-over" })
         {
             string project = Path.Combine(root, scenario);
             string syn = Directory.CreateDirectory(Path.Combine(project, "RoadImg", "SYN")).FullName;
             int pause = scenario == "normal" ? 0 : 70;
             DateTime start = new DateTime(2026, 11, 1, 7, 0, 0);
+            bool detour = scenario.StartsWith("detour");
             var triggers = Enumerable.Range(0, 101).Select(i =>
                 string.Format(CultureInfo.InvariantCulture, "%XRC,{0:X8},{1:HHmmssfff},{2:X8},0,0,0",
-                    i, start.AddSeconds(i + (i > 30 ? pause : 0) + (scenario == "offset" ? 600 : 0)), i * 2000));
+                    i, start.AddSeconds(i + (i > 30 ? pause : 0) + (scenario == "offset" ? 600 : 0)), i * 2000 + (detour && i > 30 ? 100000 : 0)));
             var gps = new List<string>();
             for (int second = 0; second <= 100 + pause; second++)
             {
@@ -94,8 +95,9 @@ public static class LineScanParserTests {
                 bool stationary = second > 30 && second <= 30 + pause;
                 if (scenario == "gap" && stationary && second >= 44 && second <= 56) continue;
                 int frame = stationary ? 30 : second > 30 ? second - pause : second;
-                double scale = scenario == "length-over" ? 1.06 : scenario == "length-under" ? 0.94 : 1.0;
+                double scale = scenario == "length-over" || scenario == "detour-over" ? 1.06 : scenario == "length-under" ? 0.94 : 1.0;
                 double lat = 20 + frame * 0.00108 * scale;
+                if ((detour || scenario == "unmarked-jump") && frame > 30) lat += 0.054;
                 double lon = 21.1 + (stationary && second % 2 != 0 ? 0.0018 : 0);
                 gps.Add(string.Format(CultureInfo.InvariantCulture,
                     "$GPGGA,{0:HHmmss}.00,30{1:00.00000},N,103{2:00.00000},E,1,09,0.96,545.4,M,-29.9,M,,*74",
@@ -108,8 +110,10 @@ public static class LineScanParserTests {
             probe._ProjectInfo._DataDate = "20261101";
             probe._ProjectInfo._EndDmi = 200;
             var result = probe.MappingGPS2MileAsync().GetAwaiter().GetResult();
-            Check(result.Success == (scenario == "normal" || scenario == "parked" || scenario == "gap" || scenario.EndsWith("-filled")), scenario + ": wrong verdict");
-            if (scenario.StartsWith("length-"))
+            Check(result.Success == (scenario == "normal" || scenario == "parked" || scenario == "gap" || scenario.EndsWith("-filled") || scenario == "detour"), scenario + ": wrong verdict");
+            if (scenario == "detour")
+                Check(result.LengthCheck.Contains("暂停") && result.LengthCheck.Contains("2.00 米"), "missing pause evidence");
+            if (scenario.StartsWith("length-") || scenario == "detour-over" || scenario == "unmarked-jump")
             {
                 Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
                     .Any(note => note.Contains("工程里程校验未通过")), scenario + ": project length error missing");

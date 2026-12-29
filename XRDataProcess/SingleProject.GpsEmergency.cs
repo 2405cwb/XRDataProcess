@@ -50,7 +50,7 @@ namespace XRDataProcess
                     File.WriteAllLines(Path.Combine(_DataDir.FullName, "GPSInfo.txt"), plan.GpsLines);
                     File.WriteAllLines(Path.Combine(_DataDir.FullName, "GPS2Mile.txt"), plan.MappedLines);
                     string lengthCheck;
-                    if (!TryCheckProjectTrack(Path.Combine(_DataDir.FullName, "GPS2Mile.txt"), _ProjectInfo._EndDmi, out lengthCheck))
+                    if (!TryCheckProjectTrack(Path.Combine(_DataDir.FullName, "GPS2Mile.txt"), _ProjectInfo._EndDmi, out lengthCheck, plan.PauseStarts))
                         throw new IOException(lengthCheck);
                     result.LengthCheck = lengthCheck;
                     note += Environment.NewLine + lengthCheck;
