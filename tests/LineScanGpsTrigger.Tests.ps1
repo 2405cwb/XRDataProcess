@@ -77,7 +77,7 @@ public static class LineScanParserTests {
     private static void Check(bool ok, string message) { Checks++; if (!ok) throw new Exception(message); }
     public static void VerifyProjectLength(string root)
     {
-        foreach (string scenario in new[] { "normal", "parked", "length-over", "length-under", "gap", "offset", "head-uncovered", "tail-uncovered" })
+        foreach (string scenario in new[] { "normal", "parked", "length-over", "length-under", "gap", "offset", "head-uncovered", "tail-uncovered", "head-filled", "tail-filled" })
         {
             string project = Path.Combine(root, scenario);
             string syn = Directory.CreateDirectory(Path.Combine(project, "RoadImg", "SYN")).FullName;
@@ -89,7 +89,8 @@ public static class LineScanParserTests {
             var gps = new List<string>();
             for (int second = 0; second <= 100 + pause; second++)
             {
-                if ((scenario == "head-uncovered" && second < 2) || (scenario == "tail-uncovered" && second > 98 + pause)) continue;
+                if ((scenario == "head-filled" && second < 2) || (scenario == "tail-filled" && second > 98 + pause)) continue;
+                if ((scenario == "head-uncovered" && second < 6) || (scenario == "tail-uncovered" && second > 94 + pause)) continue;
                 bool stationary = second > 30 && second <= 30 + pause;
                 if (scenario == "gap" && stationary && second >= 44 && second <= 56) continue;
                 int frame = stationary ? 30 : second > 30 ? second - pause : second;
@@ -107,7 +108,7 @@ public static class LineScanParserTests {
             probe._ProjectInfo._DataDate = "20261101";
             probe._ProjectInfo._EndDmi = 200;
             var result = probe.MappingGPS2MileAsync().GetAwaiter().GetResult();
-            Check(result.Success == (scenario == "normal" || scenario == "parked" || scenario == "gap"), scenario + ": wrong verdict");
+            Check(result.Success == (scenario == "normal" || scenario == "parked" || scenario == "gap" || scenario.EndsWith("-filled")), scenario + ": wrong verdict");
             if (scenario.StartsWith("length-"))
             {
                 Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
@@ -116,7 +117,7 @@ public static class LineScanParserTests {
             if (scenario.EndsWith("-uncovered"))
             {
                 Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
-                    .Any(note => note.Contains("GPS 定位未覆盖同步时刻")), scenario + ": coverage explanation missing");
+                    .Any(note => note.Contains("首尾缺失超限")), scenario + ": coverage explanation missing");
                 Check(!File.Exists(Path.Combine(project, "GPS2Mile.txt")), scenario + ": incomplete track published");
                 Check(result.ExceptionTrack != null && result.ExceptionTrack.Partial, scenario + ": no covered interval for manual export");
             }
@@ -210,6 +211,21 @@ try {
     [IO.Directory]::CreateDirectory($syn) | Out-Null
     $gpsLine = '$GPGGA,063617.00,3020.51863,N,10321.41888,E,1,09,0.96,545.4,M,-29.9,M,,*74'
     [IO.File]::WriteAllLines((Join-Path $syn 'gps.txt'), @($gpsLine))
+    # Two pauses: 0, 2, 104, 106, 208 m must map to 0..8 once, then extend to 11 m.
+    $frames = @(0, 2, 104, 106, 208)
+    $rows = foreach ($i in 0..4) {
+        '%XRC,{0:X8},0636{1:00}000,{2:X8},0,0,0' -f $i, (18+$i), ($frames[$i]*1000)
+    }
+    [IO.File]::WriteAllLines((Join-Path $syn 'trigger.txt'), [string[]]$rows)
+    $probe = [GpsPipelineProbe]::new($oldProject)
+    foreach ($end in 8, 11) {
+        $probe._ProjectInfo._EndDmi = $end
+        if (!$probe.RunSync('Street')) { throw 'Paused camera sync failed' }
+        $sync = [IO.File]::ReadAllLines((Join-Path $oldProject 'GPSTime2Dmi.txt'))
+        $expected = '063618000 0,063619000 2,063620000 4,063621000 6,063622000 8'
+        if ($end -eq 11) { $expected += ',063623000 10,063623500 11' }
+        if (($sync -join ',') -ne $expected) { throw "Unexpected sync: $sync" }
+    }
     $oldCda = @('%CDA,00000001,20261027,063618000,1,2,00', '%CDA,00000002,20261027,063619000,1,4,00', '%CDA,00000003,20261027,063620000,1,6,00')
     foreach ($kind in @('CDA', 'BDA', 'XRC', 'empty', 'unknown', 'empty-gps')) {
         $probe = [GpsPipelineProbe]::new($oldProject)

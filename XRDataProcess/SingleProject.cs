@@ -9804,23 +9804,15 @@ namespace XRDataProcess
                     tempTrigInfo = new SynTrigInfo(syntriglist[0], syntriglist[1], i);
                     gpstrigstrs.Add(tempTrigInfo.ToString());
                 }
-                //绕远长度
-                double otherDmi = 0;
-                //总停车长度
-                double sumStopLength = 0;
-
-
-                //找到停车位置
-
+                // 暂停距离已从后续所有触发点扣除，末点也直接使用修正后的里程。
                 for (int i = 1; i < syntriglist.Count; ++i)
                 {
                     double preDmi = syntriglist[i - 1]._trigdmi;
                     double nowDmi = syntriglist[i]._trigdmi;
 
-                    otherDmi = (nowDmi - preDmi - 2);
+                    double otherDmi = nowDmi - preDmi - 2;
                     if (otherDmi >= 50) //人为丢帧超过50m就是暂停采集了
                     {
-                        sumStopLength += otherDmi;
                         for (int d = i; d < syntriglist.Count; d++)
                         {
                             double newDmi = syntriglist[d]._trigdmi - otherDmi;
@@ -9851,22 +9843,14 @@ namespace XRDataProcess
                     }
                 }
 
-                triglen--;
-                string lastMsg = syntriglist[triglen]._trigtime + " " + (syntriglist[triglen]._trigdmi - sumStopLength).ToString();
-                gpstrigstrs.Add(lastMsg);
-                for (double i = syntriglist[triglen]._trigdmi + 2; i <= _ProjectInfo._EndDmi; i += 2)
+                var lastTrigger = syntriglist[triglen - 1];
+                gpstrigstrs.Add(lastTrigger.ToString());
+                // 保持 2 米步长，余下不足一步时按最后两个触发点的时间关系补到工程终点。
+                double tailDmi = lastTrigger._trigdmi;
+                while (tailDmi < _ProjectInfo._EndDmi)
                 {
-                    try
-                    {
-                        tempTrigInfo = new SynTrigInfo(syntriglist[triglen - 1], syntriglist[triglen], i);
-                        gpstrigstrs.Add(tempTrigInfo.ToString());
-                    }
-                    catch (Exception)
-                    {
-
-                        throw;
-                    }
-
+                    tailDmi = Math.Min(tailDmi + 2, _ProjectInfo._EndDmi);
+                    gpstrigstrs.Add(new SynTrigInfo(syntriglist[triglen - 2], lastTrigger, tailDmi).ToString());
                 }
 
                 if (File.Exists(gPath))
