@@ -10167,8 +10167,9 @@ namespace XRDataProcess
         /// UTC时间 经度 纬度 高程 里程 桩号
         /// </summary>
         /// <param name="gpsfile"></param>
-        private bool GetGPSMileMapping(string gps_fname, out int matchedRows, out string[] partialTrack)
+        private bool GetGPSMileMapping(string gps_fname, out int matchedRows, out string[] partialTrack, out string[] clippedSync)
         {
+            clippedSync = null;
             matchedRows = 0;
             partialTrack = null;
             int i = 0, j = 0;
@@ -10252,7 +10253,6 @@ namespace XRDataProcess
                 GPSInfoList[i]._utctime = GPSInfoList[i]._utctime.AddDays(1);
             }
 
-            List<string> GPSMileStrList = new List<string>();
             string utc_dmi_fname = GpsMatchOutput("GPSTime2Dmi.txt");
             string[] utc_dmi_strs = File.ReadAllLines(utc_dmi_fname);
             int utc_dmi_len = utc_dmi_strs.Length;
@@ -10331,6 +10331,22 @@ namespace XRDataProcess
                 GPSMileList[i]._gpsinfo._utctime = GPSMileList[i]._gpsinfo._utctime.AddDays(1);
             }
 
+            // 在时间纠偏后按工程行驶里程截断；失败时保留原同步序列，供下一定位源重试。
+            int endDmi = _ProjectInfo._EndDmi;
+            if (endDmi > 0 && GPSMileList.Any(row => row._dmi > endDmi))
+            {
+                if (!ClipGpsSync(GPSMileList, endDmi))
+                {
+                    ReportGpsMatchingIssue("同步里程跨越工程终点，无法确定终点时间。");
+                    return false;
+                }
+                GPSMileList[GPSMileList.Count - 1]._mile = _ProjectInfo.Dmi2Mile(endDmi);
+                string timeFormat = utc_dmi_strs[0].Split(' ')[0].Length == 12 ? "HHmmssffffff" : "HHmmssfff";
+                clippedSync = GPSMileList.Select(row => row._gpsinfo._utctime.ToString(timeFormat) + " " + row._dmi).ToArray();
+                _gpsMatchingResult?.AddDetail($"同步里程已截至工程终点 {endDmi} 米。");
+                utc_dmi_len = GPSMileList.Count;
+            }
+
             //查找触发同步里面的utc时间 和 在gps信息里面utc时间的上一时刻和下一时刻
             //开始进行插值
             if (_gpsMatchingResult != null && GpsEmergencyRecovery.IsTimeMismatch(GPSInfoList, GPSMileList))
@@ -10355,59 +10371,53 @@ namespace XRDataProcess
                 ReportGpsMatchingIssue("有效同步记录不足，无法计算轨迹。");
                 return false;
             }
-            // GPS 首尾之外不插值。只保留连续覆盖段作为异常另存候选，绝不发布为全程成果。
-            string coverageIssue = null;
-            bool pastCoverage = false;
+            // 先按原时间插值。仅允许连续覆盖区间两端缺测，不跨越中间断点。
+            int first = -1, last = -1;
             for (i = 0; i < utc_dmi_len; ++i)
             {
                 DateTime time = GPSMileList[i]._gpsinfo._utctime;
+                if (time < GPSInfoList[0]._utctime || time > GPSInfoList[gps_len - 1]._utctime)
+                {
+                    if ((first < 0 && time < GPSInfoList[0]._utctime) ||
+                        (first >= 0 && time > GPSInfoList[gps_len - 1]._utctime))
+                        continue;
+                    ReportGpsMatchingIssue("同步时间顺序异常，无法补偿。");
+                    return false;
+                }
                 for (j = 1; j < gps_len; ++j)
                 {
                     if (GPSInfoList[j - 1]._utctime <= time && time <= GPSInfoList[j]._utctime &&
                         GPSInfoList[j - 1]._utctime < GPSInfoList[j]._utctime)
                     {
                         GPSMileList[i]._gpsinfo = new GPSInfo(GPSInfoList[j - 1], GPSInfoList[j], time);
-                        GPSMileStrList.Add(GPSMileList[i].ToString());
                         break;
                     }
                 }
-                if (j == gps_len)
+                if (j == gps_len || (last >= 0 && i != last + 1))
                 {
-                    if (coverageIssue == null)
-                        coverageIssue = $"GPS 定位未覆盖同步时刻 {time:HH:mm:ss.fff} UTC（累计里程 {GPSMileList[i]._dmi:F2} 米），不能插值。";
-                    if (time >= GPSInfoList[0]._utctime && time <= GPSInfoList[gps_len - 1]._utctime)
-                    {
-                        ReportGpsMatchingIssue(coverageIssue);
-                        return false;
-                    }
-                    pastCoverage |= GPSMileStrList.Count > 0;
+                    ReportGpsMatchingIssue("GPS 中间区间无法连续匹配，不进行首尾补偿。");
+                    return false;
                 }
-                else if (pastCoverage)
+                if (first < 0) first = i;
+                last = i;
+            }
+
+            if (first != 0 || last != utc_dmi_len - 1)
+            {
+                string note;
+                bool filled = FillGpsEnds(GPSMileList, first, last, endDmi, out note);
+                ReportGpsMatchingIssue(note);
+                if (!filled)
                 {
-                    ReportGpsMatchingIssue(coverageIssue);
+                    if (first >= 0 && last > first)
+                        partialTrack = GPSMileList.GetRange(first, last - first + 1).Select(row => row.ToString()).ToArray();
                     return false;
                 }
             }
-            if (coverageIssue != null)
-            {
-                ReportGpsMatchingIssue(coverageIssue);
-                if (GPSMileStrList.Count >= 2) partialTrack = GPSMileStrList.ToArray();
-                return false;
-            }
-
-            if (GPSMileStrList.Count == GPSMileList.Count)
-            {
-                File.WriteAllLines(GpsMatchOutput("GPS2Mile.txt"), GPSMileStrList.ToArray());
-                matchedRows = GPSMileStrList.Count;
-            }
-            else
-            {
-                ReportGpsMatchingIssue("GPS 与同步记录无法全部关联时间。文件：" + gps_fname);
-                return false;
-            }
+            File.WriteAllLines(GpsMatchOutput("GPS2Mile.txt"), GPSMileList.Select(row => row.ToString()));
+            matchedRows = GPSMileList.Count;
             return true;
         }
-
 
         private GpsMatchingResult _gpsMatchingResult;
 
@@ -10641,7 +10651,7 @@ namespace XRDataProcess
             string lengthCheck;
             try
             {
-                if (!GetGPSMileMapping(gpsFile, out matchedRows, out var partialTrack))
+                if (!GetGPSMileMapping(gpsFile, out matchedRows, out var partialTrack, out var clippedSync))
                 {
                     if (partialTrack != null)
                         result.OfferExceptionTrack(partialTrack, _ProjectInfo._EndDmi, true, "工程首尾缺少 GPS 定位，未覆盖区间没有外推。");
@@ -10655,6 +10665,8 @@ namespace XRDataProcess
                         result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck);
                     return false;
                 }
+                if (clippedSync != null)
+                    File.WriteAllLines(GpsMatchOutput("GPSTime2Dmi.txt"), clippedSync);
             }
             catch (Exception ex)
             {
@@ -10684,6 +10696,72 @@ namespace XRDataProcess
                     result.AddDetail("GPS 桩号匹配成功，但高精度图像定位处理异常：" + ex.Message);
                 }
             }
+        }
+
+        // 终点落在两条同步记录之间时按里程插入，保留原有时间精度。
+        internal static bool ClipGpsSync(List<MapGPSMile> rows, int endDmi)
+        {
+            int beyond = rows.FindIndex(row => row._dmi > endDmi);
+            if (beyond < 0) return true;
+            if (beyond == 0 || rows.Skip(beyond).Any(row => row._dmi <= endDmi)) return false;
+            var left = rows[beyond - 1];
+            var right = rows[beyond];
+            rows.RemoveRange(beyond, rows.Count - beyond);
+            if (left._dmi == endDmi) return true;
+            long ticks = (right._gpsinfo._utctime - left._gpsinfo._utctime).Ticks;
+            if (ticks <= 0) return false;
+            double ratio = (endDmi - (double)left._dmi) / (right._dmi - left._dmi);
+            right._gpsinfo._utctime = left._gpsinfo._utctime.AddTicks((long)Math.Round(ticks * ratio));
+            right._dmi = endDmi;
+            rows.Add(right);
+            return true;
+        }
+
+        internal static bool FillGpsEnds(List<MapGPSMile> rows, int first, int last, int endDmi, out string note)
+        {
+            note = "有效定位不足或同步记录未覆盖工程，不能补偿首尾。";
+            if (first < 0 || last <= first || endDmi <= 0 || rows[0]._dmi != 0 ||
+                rows[rows.Count - 1]._dmi != endDmi) return false;
+            double head = rows[first]._dmi, tail = endDmi - rows[last]._dmi;
+            string range = string.Format("起点 {0:F2} 米，终点 {1:F2} 米，合计 {2:F2}%",
+                head, tail, (head + tail) * 100 / endDmi);
+            if (head + tail > endDmi * 0.05 + 1e-8)
+            {
+                note = "首尾缺失超限：" + range + "（限值 5%）。";
+                return false;
+            }
+            if (!ExtendGpsEnd(rows, first, last, 1) || !ExtendGpsEnd(rows, last, first, -1))
+            {
+                note = "首尾缺失：" + range + "，无法确定端点方向。";
+                return false;
+            }
+            note = "按编码器里程外推：" + range + "。";
+            return true;
+        }
+
+        // 从实测段向外延伸，不根据等待时长推算速度。只修改坐标，保留同步时间和桩号。
+        private static bool ExtendGpsEnd(List<MapGPSMile> rows, int edge, int limit, int inward)
+        {
+            if (edge - inward < 0 || edge - inward >= rows.Count) return true;
+            var origin = rows[edge]._gpsinfo;
+            for (int i = edge + inward; (limit - i) * inward >= 0; i += inward)
+            {
+                var neighbor = rows[i]._gpsinfo;
+                double distance = CalculateHaversineDistance(origin._latitude, origin._longitude,
+                    neighbor._latitude, neighbor._longitude);
+                if (!(distance > 0.01)) continue;
+                for (int j = edge - inward; j >= 0 && j < rows.Count; j -= inward)
+                {
+                    double scale = Math.Abs(rows[j]._dmi - rows[edge]._dmi) / distance;
+                    var point = rows[j]._gpsinfo;
+                    point._latitude = origin._latitude + (origin._latitude - neighbor._latitude) * scale;
+                    point._longitude = origin._longitude + (origin._longitude - neighbor._longitude) * scale;
+                    point._elevation = origin._elevation;
+                    point._IsOK = true;
+                }
+                return true;
+            }
+            return false;
         }
 
         private static bool TryCheckProjectTrack(string path, double projectDmi, out string note)

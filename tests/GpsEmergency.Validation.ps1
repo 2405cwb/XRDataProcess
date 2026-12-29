@@ -10,7 +10,7 @@ function SourcePart([string]$start, [string]$end) {
     return $source.Substring($a,$b-$a)
 }
 $types = SourcePart '    public class GPSInfo' '    public class ExcelGPS'
-$length = SourcePart '        private static bool TryCheckProjectTrack' '        private static void RenameFolder'
+$length = SourcePart '        internal static bool ClipGpsSync' '        private static void RenameFolder'
 $distance = SourcePart '        internal static double CalculateHaversineDistance' '        /// 拼接全景图像'
 # 复用真实解析、长度计算、拟合和提交代码；只替换窗体及日志数据容器，避免初始化业务工程。
 $stub = @'

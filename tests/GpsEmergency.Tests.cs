@@ -43,9 +43,33 @@ class GpsEmergencyTests
         Check(TimeMismatch(twentySeconds, thirtySeconds, midnight, tenSeconds.AddTicks(-1)), "sync more than ten seconds before GPS is mismatched");
     }
 
+    static void CheckGpsEnds()
+    {
+        var rows = Enumerable.Range(0, 101).Select(i => new MapGPSMile {
+            _dmi = i, _mile = 100 - i, _gpsinfo = new GPSInfo {
+                _utctime = new DateTime().AddMinutes(i), _latitude = 30 + i / 111195.0, _longitude = 110 }
+        }).ToList();
+        string note;
+        rows[0]._gpsinfo._latitude = rows[100]._gpsinfo._latitude = 0;
+        Check(SingleProject.FillGpsEnds(rows, 2, 97, 100, out note)
+            && Math.Abs(rows[0]._gpsinfo._latitude - 30) < 1e-7
+            && Math.Abs(rows[100]._gpsinfo._latitude - 30 - 100 / 111195.0) < 1e-7
+            && rows[100]._mile == 0 && rows[100]._gpsinfo._utctime == new DateTime().AddMinutes(100),
+            "combined 5% allowed regardless of time, descending stakes retained");
+        Check(!SingleProject.FillGpsEnds(rows, 3, 97, 100, out note), "combined gap over 5% rejected");
+        Check(!SingleProject.FillGpsEnds(rows, -1, -1, 100, out note), "no overlap rejected");
+        rows.RemoveAt(99);
+        Check(SingleProject.ClipGpsSync(rows, 99) && rows.Last()._dmi == 99
+            && rows.Last()._gpsinfo._utctime == new DateTime().AddMinutes(99), "interpolate clipped endpoint");
+        Check(SingleProject.ClipGpsSync(rows, 90) && rows.Count == 91, "clip exact endpoint");
+        foreach (var row in rows) row._gpsinfo._latitude = 30;
+        Check(!SingleProject.FillGpsEnds(rows, 0, 89, 90, out note), "no direction rejected");
+    }
+
     static void Main(string[] args)
     {
         CheckTimeBoundaries();
+        CheckGpsEnds();
         string reason; var gps = Gps(); var sync = Sync();
         var plan = GpsEmergencyRecovery.Fit(gps, sync, out reason);
         Check(plan != null, "variable-speed route can recover");
