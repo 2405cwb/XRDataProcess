@@ -159,6 +159,25 @@ namespace XRDataProcess
         /// 获得病害水平方向中心矩形框
         /// </summary>
         /// <returns></returns>
+        // 江西车检唧泥按每处标注覆盖的外接矩形长边计米，不改变小框原面积。
+        internal double PumpingLength()
+        {
+            if (rectarry.Count == 0) return 0;
+            int columns = _RoadConfig.PartWidthNum;
+            int left = rectarry.Min(index => index % columns);
+            int right = rectarry.Max(index => index % columns);
+            int top = rectarry.Min() / columns;
+            int bottom = rectarry.Max() / columns;
+            if (_VillageHandleCoord == null || _VillageHandleCoord.Isjz)
+                return Math.Max(right - left + 1, bottom - top + 1) * 0.1;
+
+            Rectangle bounds = Rectangle.Union(GetCellRectangle(top * columns + left),
+                GetCellRectangle(bottom * columns + right));
+            double width = 0, height = 0;
+            _VillageHandleCoord.getHandelCoordRect(bounds, ref width, ref height);
+            return Math.Max(width * _RoadConfig.WidthScale, height * _RoadConfig.HeightScale);
+        }
+
         private double GetHorCetreRectWidth()
         {
             double min = 0;

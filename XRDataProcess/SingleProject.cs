@@ -7091,6 +7091,26 @@ namespace XRDataProcess
 
         private void GenerateExcel_Degree2018_SmallRect(MSExcel.Application excelApp, string xlspath, int[][] xlslen, bool[] IsOutputxls)
         {
+            if (_Setting.ExcelType == 21)
+            {
+                bool previousBanMark = _Setting.banMarkSign;
+                try
+                {
+                    for (int index = 0; index < 6; ++index)
+                    {
+                        if (!IsOutputxls[index]) continue;
+                        // 破损表保留材质标记，四项连续指标不按标记拆分。
+                        _Setting.banMarkSign = index >= 2;
+                        if (!MyExcelDegreeSmall2018.ExportJiangxi(index, excelApp, xlspath, _ProjectInfo, _DataDir))
+                            ShowReportDataLoadError();
+                    }
+                }
+                finally
+                {
+                    _Setting.banMarkSign = previousBanMark;
+                }
+                return;
+            }
             if (_Setting.ExcelType == 0)
             {
                 if (IsOutputxls[0])

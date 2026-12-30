@@ -25,9 +25,10 @@ SetField $config 'DetectWidth' ([double]3.2)
 SetField $settings 'IsExcel' ([bool[]]::new(32))
 SetField $settings 'LenExcel' ([string[]](@('100,1000') * 32))
 $formType = TypeOf '导出路面报表区间'
-foreach ($case in @(@('DegreeRoad2018',21,6),@('RuralRoadlowLevel',13,4),@('DegreeRoad2018',19,2))) {
+foreach ($case in @(@('DegreeRoad2018',21,6,0),@('DegreeRoad2018',21,6,1),@('RuralRoadlowLevel',13,4),@('DegreeRoad2018',19,2))) {
     SetField $settings 'ParmStyle' ([Enum]::Parse($settingType.GetField('ParmStyle').FieldType,$case[0]))
     SetField $settings 'ExcelType' $case[1]
+    SetField $settings 'SelectDrawDis' ([int]$case[3])
     $form = [Activator]::CreateInstance($formType,[object[]]@(1,$null))
     try {
         $form.Show()
@@ -42,7 +43,7 @@ foreach ($case in @(@('DegreeRoad2018',21,6),@('RuralRoadlowLevel',13,4),@('Degr
     } finally { $form.Dispose() }
 }
 SetField $settings 'ParmStyle' ([Enum]::Parse($settingType.GetField('ParmStyle').FieldType,'RuralRoadlowLevel'))
-'PASS: 江西10项区间均可见、选中10且禁用，普通报表保留原区间'
+'PASS: 江西大框、小框和农村路区间均可见、选中10且禁用，普通报表保留原区间'
 
 $project = [Runtime.Serialization.FormatterServices]::GetUninitializedObject((TypeOf 'ProjectInfo'))
 SetField $project '_RoadCode' 'Y161360603'
@@ -176,6 +177,61 @@ try {
                 }
             } finally { $book.Close($false) }
         }
+        # 大框的 8 平方米唧泥仍留在内存；小框必须只使用自己的标注和指标。
+        SetField $settings 'SelectDrawDis' 1
+        SetField $settings 'ExcelType' 21
+        SetField $config 'PartWidthNum' 32
+        $types.GetMethod('LoadAutoDectRoadDisParm').Invoke($null,@())
+        $small=TypeOf 'MyExcelDegreeSmall2018'
+        $small.GetMethod('LoadXlsParm').Invoke($null,@())
+        $small.GetField('_RoadPart',$flags).SetValue($null,$parts.PSObject.BaseObject)
+        SetField $config 'PartHeightNum' 20
+        SetField $project '_RoadGrade' '四级公路'
+        SetField $project '_StartMile' 930
+        SetField $project '_EndMile' 900
+        SetField $project '_EndDmi' 30
+        $singleType=TypeOf 'SingleProject'
+        $single=[Runtime.Serialization.FormatterServices]::GetUninitializedObject($singleType)
+        SetField $single '_Setting' $settings
+        SetField $single '_ProjectInfo' $project
+        SetField $single '_DataDir' ([IO.DirectoryInfo]::new($temp))
+        $camera=[IO.Directory]::CreateDirectory((Join-Path $temp 'RoadImg\Camera0'))
+        [IO.File]::WriteAllLines((Join-Path $camera.FullName 'Road2Mile.txt'),@('920 \001.jpg'))
+        foreach ($name in '_LIRIMeanVal','_RIRIMeanVal','_LRutMeanVal','_RRutMeanVal','_LMPDMeanVal','_RMPDMeanVal','_CMPDMeanVal') {
+            $small.GetField($name,$flags).SetValue($null,[double[]]@(2.4,2.5,2.6))
+        }
+        $small.GetField('_PBIVal',$flags).SetValue($null,[int[][]]@(@(0,4,5,6),@(0,1,2,3),@(0,1,2,3)))
+        foreach ($idx in 0..5) {
+            $dest=[IO.Directory]::CreateDirectory((Join-Path $temp "small$idx"))
+            if ($idx -lt 2) {
+                $surface=@('沥青','水泥')[$idx]
+                SetField $project '_RoadType' $idx
+                $kinds=if ($idx -eq 0) { @('龟裂','坑槽') } else { @('唧泥','唧泥') }
+                [IO.File]::WriteAllLines((Join-Path $camera.FullName '001.jpg_PartClass.txt'),
+                    @("$($kinds[0]) 0 $surface 3-4-5","$($kinds[1]) 0 $surface 10-42"))
+                $selected=[bool[]]::new(6)
+                $selected[$idx]=$true
+                $singleType.GetMethod('GenerateExcel_Degree2018_SmallRect',$flags).Invoke($single,
+                    [object[]]@($excel.PSObject.BaseObject,$dest.FullName,$null,$selected))
+            } else {
+                $small.GetMethod('WriteJiangxi',$flags).Invoke($null,[object[]]@($idx,$excel.PSObject.BaseObject,$dest.FullName,$project,([IO.DirectoryInfo]::new($temp))))
+            }
+            $files=@(Get-ChildItem $dest.FullName -Filter '*.xlsx')
+            if ($files.Count -ne 1) { throw "小框 $idx 文件数错误" }
+            $book=$excel.Workbooks.Open($files[0].FullName)
+            try {
+                $sheet=$book.Sheets.Item(1)
+                if ($sheet.Name -cne 'Sheet0') { throw "小框 $idx 页签错误" }
+                $expected=@(@{F6=0.03;M6=0.02;S6=0.15625;S5=0;S7=0;D6=0.910;E6=0.920;R6=3.2},
+                    @{N6=0.5;S6=1.5625;S5=0;S7=0},@{F3=2.4;G3=0;H3=2.4},
+                    @{F3=2.4;G4=2.5;H5=2.6},@{F3=4;G3=5;H3=6},@{F3=2.4;G4=2.5;H5=2.6})[$idx]
+                foreach ($e in $expected.GetEnumerator()) {
+                    $v=$sheet.Range($e.Key).Value2
+                    if ($null -eq $v -or [Math]::Abs([double]$v-$e.Value) -gt 1e-7) { throw "小框 $idx $($e.Key): expected $($e.Value), got $v" }
+                }
+            } finally { $book.Close($false) }
+        }
+        'PASS: 小框六表实际导出，桩号边界、唧泥长边、原面积DR和四项独立指标正确'
         'PASS: 五张指标表实际页签均为Sheet0，左右单侧IRI及代表值正确'
         'PASS: 江西沥青、水泥、砂石实际导出，病害列序、长边、区间和软件DR核对通过'
     } finally { $excel.Quit() }

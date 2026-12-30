@@ -634,6 +634,12 @@ namespace XRDataProcess
         }
         public static void 江西磨耗(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir)
         {
+            写江西磨耗(excelApp, path, prjinfo, prjdir, _RoadPart, _LMPDMeanVal, _RMPDMeanVal, _CMPDMeanVal);
+        }
+
+        internal static void 写江西磨耗(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir,
+            List<MilePart> roadpart, double[] LMPDMeanVal, double[] RMPDMeanVal, double[] CMPDMeanVal)
+        {
             string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检\路面磨耗.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
@@ -646,7 +652,6 @@ namespace XRDataProcess
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
             _Worksheet.Name = "Sheet0";
 
-            var roadpart = _RoadPart;
             int rowCount = 0;
             int len = roadpart.Count - 1;
             object[,] datas = new object[len, 8];
@@ -672,9 +677,9 @@ namespace XRDataProcess
                 }
 
                 // 获取并写入磨耗数据
-                datas[rowCount, 5] = _LMPDMeanVal[i].ToString("f2");
-                datas[rowCount, 6] = _RMPDMeanVal[i].ToString("f2");
-                datas[rowCount, 7] = _CMPDMeanVal[i].ToString("f2");
+                datas[rowCount, 5] = LMPDMeanVal[i].ToString("f2");
+                datas[rowCount, 6] = RMPDMeanVal[i].ToString("f2");
+                datas[rowCount, 7] = CMPDMeanVal[i].ToString("f2");
 
                 rowCount++;
 
@@ -696,6 +701,12 @@ namespace XRDataProcess
 
         public static void 江西跳车(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir)
         {
+            写江西跳车(excelApp, path, prjinfo, prjdir, _RoadPart, _PBIVal);
+        }
+
+        internal static void 写江西跳车(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir,
+            List<MilePart> roadpart, int[][] PBIVal)
+        {
             string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检\路面跳车.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
@@ -708,7 +719,6 @@ namespace XRDataProcess
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
             _Worksheet.Name = "Sheet0";
 
-            var roadpart = _RoadPart;
             int rowCount = 0;
             int len = roadpart.Count - 1;
             object[,] datas = new object[len, 8];
@@ -734,9 +744,9 @@ namespace XRDataProcess
                 }
 
                 // 获取并写入跳车数据
-                datas[rowCount, 5] = _PBIVal[i][1].ToString("f2");
-                datas[rowCount, 6] = _PBIVal[i][2].ToString("f2");
-                datas[rowCount, 7] = _PBIVal[i][3].ToString("f2");
+                datas[rowCount, 5] = PBIVal[i][1].ToString("f2");
+                datas[rowCount, 6] = PBIVal[i][2].ToString("f2");
+                datas[rowCount, 7] = PBIVal[i][3].ToString("f2");
 
                 rowCount++;
 
@@ -758,6 +768,12 @@ namespace XRDataProcess
 
         public static void 江西车辙(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir)
         {
+            写江西车辙(excelApp, path, prjinfo, prjdir, _RoadPart, _LRutMeanVal, _RRutMeanVal);
+        }
+
+        internal static void 写江西车辙(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir,
+            List<MilePart> roadpart, double[] LRutMeanVal, double[] RRutMeanVal)
+        {
             string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检\路面车辙.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
@@ -770,7 +786,6 @@ namespace XRDataProcess
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
             _Worksheet.Name = "Sheet0";
 
-            var roadpart = _RoadPart;
             int rowCount = 0;
             int len = roadpart.Count - 1;
             object[,] datas = new object[len, 8];
@@ -796,9 +811,9 @@ namespace XRDataProcess
                 }
 
                 // 获取并写入车辙
-                datas[rowCount, 5] = _LRutMeanVal[i].ToString("f2");
-                datas[rowCount, 6] = _RRutMeanVal[i].ToString("f2");
-                datas[rowCount, 7] = Math.Max(_LRutMeanVal[i], _RRutMeanVal[i]).ToString("f2");
+                datas[rowCount, 5] = LRutMeanVal[i].ToString("f2");
+                datas[rowCount, 6] = RRutMeanVal[i].ToString("f2");
+                datas[rowCount, 7] = Math.Max(LRutMeanVal[i], RRutMeanVal[i]).ToString("f2");
 
                 rowCount++;
 
@@ -820,6 +835,12 @@ namespace XRDataProcess
 
         public static void 江西平整度(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir)
         {
+            写江西平整度(excelApp, path, prjinfo, prjdir, _RoadPart, _LIRIMeanVal, _RIRIMeanVal);
+        }
+
+        internal static void 写江西平整度(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir,
+            List<MilePart> roadpart, double[] LIRIMeanVal, double[] RIRIMeanVal)
+        {
             string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检\路面平整度.xlsx",
                 System.Windows.Forms.Application.StartupPath);
 
@@ -832,9 +853,8 @@ namespace XRDataProcess
             MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
             _Worksheet.Name = "Sheet0";
 
-            // 单侧工程的主通道数据位于 _LIRIMeanVal，按实际采集侧写列。
+            // 单侧工程的主通道数据位于 LIRIMeanVal，按实际采集侧写列。
             bool onlyRight = !prjinfo._IsDIRIMTD && GlobalExcel.PrimaryIriSide(prjinfo, prjdir.FullName) == 1;
-            var roadpart = _RoadPart;
             int rowCount = 0;
             int len = roadpart.Count - 1;
             object[,] datas = new object[len, 8];
@@ -860,8 +880,8 @@ namespace XRDataProcess
                 }
 
                 // 获取并写入平整度
-                double left = onlyRight ? 0 : _LIRIMeanVal[i];
-                double right = prjinfo._IsDIRIMTD ? _RIRIMeanVal[i] : onlyRight ? _LIRIMeanVal[i] : 0;
+                double left = onlyRight ? 0 : LIRIMeanVal[i];
+                double right = prjinfo._IsDIRIMTD ? RIRIMeanVal[i] : onlyRight ? LIRIMeanVal[i] : 0;
                 datas[rowCount, 5] = left.ToString("f2");
                 datas[rowCount, 6] = right.ToString("f2");
                 datas[rowCount, 7] = Math.Max(left, right).ToString("f2");
@@ -885,145 +905,62 @@ namespace XRDataProcess
         }
 
 
+        internal struct JiangxiDamage
+        {
+            public int Mile;
+            public string Type;
+            public double Area;
+            public double Pumping;
+        }
+
+        private static JiangxiDamage[] BigJiangxiDamage()
+        {
+            return _RoadDisList.Select(d => new JiangxiDamage
+            {
+                Mile = d.m_mile, Type = d.RoadType + "." + d.RoadDisType, Area = d.Area,
+                Pumping = d.RoadDisType == "唧泥" ? Math.Max(d.realwidth, d.realheight) : 0
+            }).ToArray();
+        }
+
         public static void 江西公路沥青病害(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
         {
-            string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检\高等级沥青路面破损.xlsx",
-                System.Windows.Forms.Application.StartupPath);
-
-            string[] roadTypeSplit = File.ReadAllLines(prjdir.FullName + "\\RoadTypeInfo.txt");
-
-                
-
-            foreach (var line in roadTypeSplit)
-            {
-                if (!line.Contains("沥青"))
-                {
-                    continue;
-                }
-                double startMileD = double.Parse(line.Split('-').FirstOrDefault());
-                double endMileStrD = double.Parse(line.Split('k').FirstOrDefault().Split('-').LastOrDefault());
-                if(startMileD > endMileStrD)
-                {
-                    (startMileD, endMileStrD) = (endMileStrD, startMileD);
-                }
-                // 文件命名==============
-                string Destxls = string.Format(@"{0}\{1}-DR-高等级沥青路面破损-{2}-{3}.xlsx", path, prjinfo._RoadCode +   ((prjinfo._Direction > 0) ? "A" : "B"),
-                                                                                                (startMileD).ToString("f3"),
-                                                                                                (endMileStrD).ToString("f3"));
-
-                MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, ReadOnly: true);
-                _Workbook.SaveAs(Destxls, AccessMode: XlSaveAsAccessMode.xlNoChange);
-                MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
-
-                var roadpart = _RoadPart;
-                var arrdis = _RoadDisList;
-                int roadType = 0;
-                bool has = false;
-
-                string errlog = prjdir.FullName + "\\errlog.txt";
-                int rowCount = 0;
-                int len = roadpart.Count - 1, dlen = arrdis.Length;
-                object[,] datas = new object[len, 19];
-                int typeidx = 0;
-                bool res = false;
-
-                int colcnt = 1;
-                for (int i = 0, j = 0; i < len; i++)//i区间索引，j病害索引
-                {
-                    int smile = roadpart[i].mile;
-                    int emile = roadpart[i + 1].mile;
-                    //统计位于这个区域的病害
-                    RoadDiseaseTypes.Clear();
-                    while (j < dlen && ((prjinfo._Direction > 0 && arrdis[j].m_mile >= smile && arrdis[j].m_mile < emile)
-                          || (prjinfo._Direction < 0 && arrdis[j].m_mile <= smile && arrdis[j].m_mile > emile)))
-                    {
-                        res = RoadDiseaseTypes.DiseaseTypeDict[roadpart[i].roadtype].TryGetValue(string.Format("{0}.{1}",
-                                arrdis[j].RoadType, arrdis[j].RoadDisType), out typeidx);
-                        if (res)
-                        {
-                            RoadDiseaseTypes.roaddis[roadpart[i].roadtype][typeidx].totalarea += arrdis[j].Area;
-                        }
-                        else
-                        {
-                            string errval = string.Format("拉框病害信息：{0} 路面材质：{1}\r\n", arrdis[j].GetDisInfoStr(), GlobalExcel._RoadTypeStr[roadpart[i].roadtype]);
-                            File.AppendAllText(errlog, errval, Encoding.UTF8);
-                        }
-                        ++j;
-                    }
-                    if (roadpart[i].roadtype == roadType &&(startMileD*1000 <= roadpart[i].mile && roadpart[i].mile <= endMileStrD * 1000))
-                    {
-                        //有病害
-                        has = true;
-                        smile = roadpart[i].mile;
-                        emile = roadpart[i + 1].mile;
-                        int milelength = Math.Abs(smile - emile);
-
-                        //病害汇总表
-                        datas[rowCount, 0] = prjinfo._RoadCode;
-                        datas[rowCount, 1] = (prjinfo._Direction > 0) ? "上行" : "下行";
-                        datas[rowCount, 2] = prjinfo._RoadNum;
-                        if (prjinfo._Direction > 0)
-                        {
-                            datas[rowCount, 3] = (smile * 0.001).ToString("f3");
-                            datas[rowCount, 4] = (emile * 0.001).ToString("f3");
-
-                        }
-                        else
-                        {
-                            datas[rowCount, 3] = (emile * 0.001).ToString("f3");
-                            datas[rowCount, 4] = (smile * 0.001).ToString("f3");
-                        }
-
-                        var 龟裂 = RoadDiseaseTypes.roaddis[roadType][0].totalarea + RoadDiseaseTypes.roaddis[roadType][1].totalarea + RoadDiseaseTypes.roaddis[roadType][2].totalarea;
-
-                        datas[rowCount, 5] = 龟裂.ToString("f2");
-                        colcnt = 6;
-
-                        for (int dis = 3; dis < RoadDiseaseTypes.roaddis[roadType].Length; dis++)
-                        {
-                            double val = 0;
-                            if (dis < 19 && dis % 2 == 1)
-                            {// 合并同一病害类型下的轻重等级
-                                val = RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
-                                dis += 1;
-                            }
-                            val += RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
-                            datas[rowCount, colcnt++] = val.ToString("f3");
-                        }
-
-                        datas[rowCount, 17] = roadConfig.DetectWidth;
-                        datas[rowCount, 18] = ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength); // 结果示例表中 未格式化输出
-                        rowCount++;
-                    }
-                }
-                if (has)
-                {
-                    int StartRow = 5;
-                    MSExcel.Range destrange = _Worksheet.get_Range($"A{StartRow}:S{StartRow + rowCount - 1}");
-                    destrange.Value2 = datas;
-                    GlobalExcel.SetBorderLine(destrange, 53);
-                }
-
-                _Workbook.Save();
-                _Workbook.Close(Type.Missing, Type.Missing, Type.Missing);
-                int generation = System.GC.GetGeneration(excelApp);
-                System.GC.Collect(generation);//垃圾回收
-                System.GC.WaitForPendingFinalizers();
-
-            }
-
+            WriteJiangxiDamage(excelApp, path, prjinfo, prjdir, roadConfig, 0, _RoadPart, BigJiangxiDamage(), ComputPCI);
         }
 
         public static void 江西公路水泥病害(MSExcel.Application excelApp, string path, ProjectInfo prjinfo, DirectoryInfo prjdir, RoadConfig roadConfig)
         {
-            string srcxls = string.Format(@"{0}\报表模板\等级公路 JTG H20-2018\江西车检2026\高等级水泥路面破损.xlsx",
-                System.Windows.Forms.Application.StartupPath);
+            WriteJiangxiDamage(excelApp, path, prjinfo, prjdir, roadConfig, 1, _RoadPart, BigJiangxiDamage(), ComputPCI);
+        }
 
+        // 表格按病害名称排列，不依赖大框、小框参数表的条目数或加载顺序。
+        private static readonly string[][] JiangxiColumns =
+        {
+            new[] { "龟裂", "块状裂缝", "纵向裂缝", "横向裂缝", "沉陷", "车辙", "波浪拥包", "坑槽", "松散", "泛油", "修补.块状", "修补.条状" },
+            new[] { "破碎板", "裂缝", "板角断裂", "错台", "拱起", "边角剥落", "接缝料损坏", "坑洞", "唧泥", "露骨", "修补.块状", "修补.条状" }
+        };
+
+        private static int JiangxiColumn(int surface, string name)
+        {
+            // 只合并轻中重，不合并块状修补与条状修补。
+            if (name.EndsWith(".轻") || name.EndsWith(".中") || name.EndsWith(".重"))
+                name = name.Substring(0, name.Length - 2);
+            return Array.IndexOf(JiangxiColumns[surface], name);
+        }
+
+        // 共用模板及列序，病害数据与 DR 算法由当前框模式提供。
+        internal static void WriteJiangxiDamage(MSExcel.Application excelApp, string path, ProjectInfo prjinfo,
+            DirectoryInfo prjdir, RoadConfig roadConfig, int roadType, List<MilePart> roadpart,
+            JiangxiDamage[] arrdis, Func<RoadDiseaseType[][], int, double, double> computeDr)
+        {
+            string surface = roadType == 0 ? "沥青" : "水泥";
+            string folder = roadType == 0 ? "江西车检" : "江西车检2026";
+            string srcxls = Path.Combine(System.Windows.Forms.Application.StartupPath, @"报表模板\等级公路 JTG H20-2018",
+                folder, $"高等级{surface}路面破损.xlsx");
             string[] roadTypeSplit = File.ReadAllLines(prjdir.FullName + "\\RoadTypeInfo.txt");
 
             foreach (var line in roadTypeSplit)
             {
-                if (!line.Contains("水泥"))
+                if (!line.Contains(surface))
                 {
                     continue;
                 }
@@ -1035,17 +972,15 @@ namespace XRDataProcess
                 }
 
                 // 文件命名==============
-                string Destxls = string.Format(@"{0}\{1}-DR-高等级水泥路面破损-{2}-{3}.xlsx", path, prjinfo._RoadCode + ((prjinfo._Direction > 0) ? "A" : "B"),
+                string Destxls = string.Format(@"{0}\{1}-DR-高等级{4}路面破损-{2}-{3}.xlsx", path, prjinfo._RoadCode + ((prjinfo._Direction > 0) ? "A" : "B"),
                                                                                                 (startMileD).ToString("f3"),
-                                                                                                (endMileStrD).ToString("f3"));
+                                                                                                (endMileStrD).ToString("f3"), surface);
 
                 MSExcel.Workbook _Workbook = excelApp.Workbooks.Open(srcxls, ReadOnly: true);
                 _Workbook.SaveAs(Destxls, AccessMode: XlSaveAsAccessMode.xlNoChange);
                 MSExcel.Worksheet _Worksheet = _Workbook.Sheets[1] as MSExcel.Worksheet;
 
-                var roadpart = _RoadPart;
-                var arrdis = _RoadDisList;
-                int roadType = 1;
+                _Worksheet.Name = "Sheet0";
                 bool has = false;
 
                 string errlog = prjdir.FullName + "\\errlog.txt";
@@ -1055,34 +990,30 @@ namespace XRDataProcess
                 int typeidx = 0;
                 bool res = false;
 
-                int colcnt = 1;
-                for (int i = 0, j = 0; i < len; i++)//i区间索引，j病害索引
+                var columns = RoadDiseaseTypes.roaddis[roadType].Select(d => JiangxiColumn(roadType, d.disname)).ToArray();
+                var totals = new double[JiangxiColumns[roadType].Length];
+                for (int i = 0, j = 0; i < len; i++)
                 {
                     int smile = roadpart[i].mile;
                     int emile = roadpart[i + 1].mile;
-                    //统计位于这个区域的病害
                     double pumpingLength = 0;
                     RoadDiseaseTypes.Clear();
-                    while (j < dlen && ((prjinfo._Direction > 0 && arrdis[j].m_mile >= smile && arrdis[j].m_mile < emile)
-                          || (prjinfo._Direction < 0 && arrdis[j].m_mile <= smile && arrdis[j].m_mile > emile)))
+                    while (j < dlen && ((prjinfo._Direction > 0 && arrdis[j].Mile >= smile && arrdis[j].Mile < emile)
+                          || (prjinfo._Direction < 0 && arrdis[j].Mile <= smile && arrdis[j].Mile > emile)))
                     {
-                        res = RoadDiseaseTypes.DiseaseTypeDict[roadpart[i].roadtype].TryGetValue(string.Format("{0}.{1}",
-                                arrdis[j].RoadType, arrdis[j].RoadDisType), out typeidx);
+                        res = RoadDiseaseTypes.DiseaseTypeDict[roadpart[i].roadtype].TryGetValue(arrdis[j].Type, out typeidx);
                         if (res)
                         {
                             RoadDiseaseTypes.roaddis[roadpart[i].roadtype][typeidx].totalarea += arrdis[j].Area;
-                            if (arrdis[j].RoadDisType == "唧泥")
-                                pumpingLength += Math.Max(arrdis[j].realwidth, arrdis[j].realheight);
+                            pumpingLength += arrdis[j].Pumping;
                         }
                         else
                         {
-                            string errval = string.Format("拉框病害信息：{0} 路面材质：{1}\r\n", arrdis[j].GetDisInfoStr(), GlobalExcel._RoadTypeStr[roadpart[i].roadtype]);
+                            string errval = string.Format("拉框病害信息：{0} 路面材质：{1}\r\n", arrdis[j].Type + " @" + arrdis[j].Mile, GlobalExcel._RoadTypeStr[roadpart[i].roadtype]);
                             File.AppendAllText(errlog, errval, Encoding.UTF8);
                         }
                         ++j;
                     }
-                    int[] MidLevel = new int[] { 3, 6, 12 };
-
                     if (roadpart[i].roadtype == roadType && (startMileD * 1000 <= roadpart[i].mile && roadpart[i].mile <= endMileStrD * 1000))
                     {
                         //有病害
@@ -1107,29 +1038,19 @@ namespace XRDataProcess
                             datas[rowCount, 4] = (smile * 0.001).ToString("f3");
                         }
 
-                        colcnt = 5;
-                        for (int dis = 0; dis < RoadDiseaseTypes.roaddis[roadType].Length; dis++)
+                        // 仅按模板合并明细；DR 保留原始分级面积和当前框模式的权重。
+                        Array.Clear(totals, 0, totals.Length);
+                        for (int dis = 0; dis < columns.Length; ++dis)
                         {
-                            double val = 0;
-                            // 合并同一病害类型下的轻重等级
-                            if (dis < 16 && dis != 10)
-                            {// 轻等级
-                                val += RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
-                                dis += 1;
-                            }
-                            if (MidLevel.Contains(dis))
-                            {// 中等级
-                                val += RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
-                                dis += 1;
-                            }
-                            val += RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
-                            datas[rowCount, colcnt++] = val.ToString("f3");
+                            if (columns[dis] >= 0)
+                                totals[columns[dis]] += RoadDiseaseTypes.roaddis[roadType][dis].totalarea;
                         }
+                        if (roadType == 1) totals[8] = pumpingLength;
+                        for (int col = 0; col < totals.Length; ++col)
+                            datas[rowCount, col + 5] = totals[col].ToString(roadType == 0 && col == 0 ? "f2" : "f3");
 
-                        // 唧泥明细用实际长边；DR 仍取原面积统计。
-                        datas[rowCount, 13] = pumpingLength.ToString("f3");
                         datas[rowCount, 17] = roadConfig.DetectWidth;
-                        datas[rowCount, 18] = ComputPCI(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, _RoadConfig.DetectWidth * milelength); // 结果示例表中 未格式化输出
+                        datas[rowCount, 18] = computeDr(RoadDiseaseTypes.roaddis, roadpart[i].roadtype, roadConfig.DetectWidth * milelength); // 结果示例表中 未格式化输出
                         rowCount++;
                     }
                 }

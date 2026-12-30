@@ -601,7 +601,7 @@ namespace XRDataProcess
                     }
                     else if (ctl is ComboBox combo)
                     {
-                        if (ExcelType == 21 && _Setting.SelectDrawDis == 0) ShowFixedTenMetres(combo);
+                        if (ExcelType == 21) ShowFixedTenMetres(combo);
                         else combo.Visible = IsComboBoxVisible(ExcelType, idx);
                     }
                 }

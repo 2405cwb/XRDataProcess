@@ -357,6 +357,52 @@ namespace XRDataProcess
             public double _Weight = 0.0;
         }
 
+        // 六项使用小框自己的十米分段及计算结果，只与大框共享写表格式。
+        internal static bool ExportJiangxi(int index, MSExcel.Application excelApp, string path,
+            ProjectInfo prjinfo, DirectoryInfo prjdir)
+        {
+            if (((index == 2 || index == 4) && !prjinfo._IsIRIMTD) || (index == 5 && !prjinfo._IsRut))
+                return false;
+            if (!InitProData(prjdir, prjinfo, 10, IsDis: index < 2, IsMeanIRI: index == 2, IsMeanMTD: false,
+                IsMeanRut: index == 5, IsPBI: index == 4, IsSpeed: false, IsMeanMPD: index == 3))
+                return false;
+
+            WriteJiangxi(index, excelApp, path, prjinfo, prjdir);
+            return true;
+        }
+
+        private static void WriteJiangxi(int index, MSExcel.Application excelApp, string path,
+            ProjectInfo prjinfo, DirectoryInfo prjdir)
+        {
+            switch (index)
+            {
+                case 0:
+                case 1:
+                    var marks = _SmallRoadDisList.Select(d => new MyExcelDegree2018.JiangxiDamage
+                    {
+                        Mile = d.m_mile, Type = d.RoadType + "." + d.RoadDisType, Area = d.Area,
+                        Pumping = index == 1 && d.RoadDisType == "唧泥" ? d.PumpingLength() : 0
+                    }).ToArray();
+                    MyExcelDegree2018.WriteJiangxiDamage(excelApp, path, prjinfo, prjdir, _RoadConfig,
+                        index, _RoadPart, marks, ComputPCI);
+                    break;
+                case 2:
+                    MyExcelDegree2018.写江西平整度(excelApp, path, prjinfo, prjdir, _RoadPart, _LIRIMeanVal, _RIRIMeanVal);
+                    break;
+                case 3:
+                    MyExcelDegree2018.写江西磨耗(excelApp, path, prjinfo, prjdir, _RoadPart, _LMPDMeanVal, _RMPDMeanVal, _CMPDMeanVal);
+                    break;
+                case 4:
+                    MyExcelDegree2018.写江西跳车(excelApp, path, prjinfo, prjdir, _RoadPart, _PBIVal);
+                    break;
+                case 5:
+                    MyExcelDegree2018.写江西车辙(excelApp, path, prjinfo, prjdir, _RoadPart, _LRutMeanVal, _RRutMeanVal);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
+
         public static bool InitProData(DirectoryInfo prjdir, ProjectInfo prjinfo, int disval,
             bool IsDis, bool IsMeanIRI, bool IsMeanMTD, bool IsMeanRut, bool IsPBI, bool IsSpeed, bool IsMeanMPD = false, bool IsGeoAlig = false)
         {
@@ -468,6 +514,8 @@ namespace XRDataProcess
 
             if (_Setting.ExcelType == 4 || _Setting.ExcelType == 17 || _Setting.ExcelType == 18 || _Setting.ExcelType == 15) GPSRes = GlobalExcel.GetGPSInfo(prjinfo, prjdir, _RoadPart, ref _GPSInfo);
 
+            // 江西磨耗和跳车单独出表时，不能在本工程加载失败后沿用上一个工程的数据。
+            if (_Setting.ExcelType == 21 && (!MPDRes || !PBIRes)) return false;
             return IRIRes && RutRes && MTDRes && GPSRes && GeoAligRes;
         }
 
