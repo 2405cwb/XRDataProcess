@@ -10,11 +10,22 @@ body { background: #f7fafd; font: 13px "Microsoft YaHei UI", sans-serif; color: 
 #state { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10000;
     padding: 7px 12px; background: #fff; border: 1px solid #ccd8e5; border-radius: 4px; }
 #coverage {position:absolute; inset:0; pointer-events:none; z-index:900; width:100%; height:100%}
+#bands { position:absolute; z-index:920; top:12px; right:12px; pointer-events:none; background:white;
+    padding:10px 14px; border:1px solid #cfdae4; border-radius:5px; box-shadow:0 2px 6px #2030401c; }
+#bands strong {margin-right:12px}
+#bands span {margin-left:10px}
+#bands span::before {content:"";display:inline-block;width:16px;height:5px;background:var(--color);margin:0 5px 3px 0;border-radius:2px}
+#bandDetail {margin-top:8px;padding-top:7px;border-top:1px solid #e0e7ed;font-weight:600}
 </style>
 </head>
 <body>
 <div id="map" aria-label="天地图 GPS 轨迹"></div>
 <canvas id="coverage"></canvas>
+<div id="bands" hidden>
+    <strong>100 米偏差</strong><span style="--color:#087F76">≤5%</span>
+    <span style="--color:#ED8500">&gt;5% 至 10%</span><span style="--color:#D12C37">&gt;10%</span>
+    <div id="bandDetail"></div>
+</div>
 <div id="state" role="status">正在加载天地图…</div>
 <script src="__TIANDITU_API__"></script>
 <script>
@@ -29,6 +40,7 @@ let bounds;
 let receivedTracks = false;
 
 let marks = [];
+let divisions = [];
 let redraw = 0;
 function scheduleCoverage() {
     if (!redraw) redraw = requestAnimationFrame(drawCoverage);
@@ -47,7 +59,19 @@ function drawCoverage() {
     g.font = 'bold 14px "Microsoft YaHei UI", sans-serif';
     g.textBaseline = "middle";
     const pixel = (lon, lat) => map.lngLatToContainerPoint(new T.LngLat(lon, lat));
-    const placed = [];
+    const legend = document.getElementById("bands");
+    legend.style.right = "12px";
+    if (!legend.hidden && marks.some(m => {
+        const p = pixel(m.Lon,m.Lat);
+        return p.x >= legend.offsetLeft-15 && p.y <= legend.offsetHeight+35;
+    })) legend.style.right = Math.max(12,(w-legend.offsetWidth)/2)+"px";
+    g.fillStyle = "white"; g.strokeStyle = "#294354"; g.lineWidth = 1.5;
+    for (const [lon,lat] of divisions) {
+        const p = pixel(lon,lat);
+        g.beginPath(); g.arc(p.x,p.y,3.5,0,2*Math.PI); g.fill(); g.stroke();
+    }
+    const placed = legend.hidden ? [] : [{l:legend.offsetLeft,t:legend.offsetTop,
+        r:legend.offsetLeft+legend.offsetWidth,b:legend.offsetTop+legend.offsetHeight}];
     const red = "#bf2530";
     const labels = [];
     for (const m of marks) {
@@ -94,7 +118,14 @@ function fit() {
     else map.setViewport([new T.LngLat(west, south), new T.LngLat(east, north)]);
 }
 
-function updateTracks(tracks) {
+function showBand(text, color) {
+    const detail = document.getElementById("bandDetail");
+    detail.textContent = text || "";
+    detail.style.color = color || "#263b50";
+    scheduleCoverage();
+}
+
+function updateTracks(tracks, bands, summary) {
     for (const item of overlays) map.removeOverLay(item);
     if (marker) map.removeOverLay(marker);
     marker = null;
@@ -119,6 +150,17 @@ function updateTracks(tracks) {
             overlays.push(overlay);
         }
     }
+    document.getElementById("bands").hidden = !summary;
+    divisions = (bands || []).slice(1).filter(b => b.paths.length).map(b => b.paths[0][0]);
+    showBand(summary);
+    for (const band of bands || []) {
+        for (const path of band.paths) {
+            const line = new T.Polyline(path.map(([x,y]) => new T.LngLat(x,y)),
+                {color:band.color, weight:6, opacity:1});
+            map.addOverLay(line);
+            overlays.push(line);
+        }
+    }
     if (bounds && !receivedTracks) fit();
     receivedTracks = receivedTracks || !!bounds;
     scheduleCoverage();
@@ -126,6 +168,7 @@ function updateTracks(tracks) {
 
 function locate(point) {
     if (marker) map.removeOverLay(marker);
+    if (point.detail) showBand(point.detail,point.color);
     const position = new T.LngLat(point.lng, point.lat);
     marker = new T.Marker(position);
     map.addOverLay(marker);
@@ -163,7 +206,7 @@ bridge.addEventListener("message", event => {
     if (!map) return;
     try {
         const message = event.data;
-        if (message.type === "tracks") { marks = message.marks || []; updateTracks(message.tracks); }
+        if (message.type === "tracks") { marks = message.marks || []; updateTracks(message.tracks, message.bands, message.summary); }
         else if (message.type === "locate") locate(message);
         else if (message.type === "fit") fit();
     } catch {

@@ -322,7 +322,11 @@ namespace XRDataProcess
                 foreach (var track in output.Where(t => t.Mapped && !t.Name.EndsWith("应急估算", StringComparison.Ordinal)))
                     track.CheckCoverage(raw);
             var primary = output[0];
-            if (result.Success || candidate != null) primary.SetCoverage(result.Coverage);
+            if (result.Success || candidate != null)
+            {
+                primary.SetCoverage(result.Coverage);
+                primary.BuildBands(result.PauseStarts);
+            }
             primary.Source = "GPS " + Relative(gpsPath) + "  /  " + (candidate?.Sync ?? string.Join(", ", run.SyncInputs.Select(Relative)));
             primary.Issue(result.Success ? "提示" : "警告", result.Status,
                 "同步 " + (candidate?.Sync ?? result.SyncSource) + "  /  GPS " + Relative(gpsPath));
@@ -496,7 +500,7 @@ namespace XRDataProcess
 
         private void ShowPoint(GpsDiagnosticTrack track, GpsDiagnosticPoint point)
         {
-            pointDetails.Text = track.Name + "\r\n" + Relative(track.Source) + "\r\n" +
+            pointDetails.Text = (point.Band == null ? "" : point.Band.Detail + Environment.NewLine) + track.Name + "\r\n" + Relative(track.Source) + "\r\n" +
                 (point.HasPosition ? point.ToString() : $"第 {point.Line} 行\r\n{point.Origin}");
         }
 

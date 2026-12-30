@@ -85,6 +85,7 @@ namespace XRDataProcess
         public bool HasPosition = true;
         public bool HasTime = true;
         public bool OutsideGps, AcrossGap;
+        public GpsDistanceBand Band;
         public bool BreakBefore, HiddenOnMap, BreakMapBefore;
         public string Quality, Satellites, Origin;
         public override string ToString() => string.Format(
@@ -102,6 +103,43 @@ namespace XRDataProcess
             Point.Time, (End ?? Point).Time, Point.Dmi.HasValue ? $"{Point.Dmi:F1} → {(End ?? Point).Dmi:F1} m" : "");
     }
 
+    internal sealed class GpsDistanceBand
+    {
+        public double From, To, Length;
+        public bool Estimated;
+        public readonly List<List<double[]>> Paths = new List<List<double[]>>();
+        public double Deviation => (Length - (To - From)) * 100 / (To - From);
+        public static int Level(double percent) => Math.Abs(percent) <= 5 ? 0 : Math.Abs(percent) <= 10 ? 1 : 2;
+        public string Color => Level(Deviation) == 0 ? "#087F76" : Level(Deviation) == 1 ? "#ED8500" : "#D12C37";
+        public string Detail => $"{From:0.##}–{To:0.##} 米    编码器 {To - From:0.##} 米    GPS {Length:F2} 米    偏差 {Deviation:+0.00;-0.00;0.00}%" +
+            (Estimated ? "（含估算）" : "");
+
+        public void Append(GpsDiagnosticPoint a, GpsDiagnosticPoint b, double from, double to, double length, bool pause)
+        {
+            double start = a.Dmi.Value, step = b.Dmi.Value - start;
+            To = to;
+            Length += length * (to - from) / step;
+            if (pause) return;
+            if (a.HiddenOnMap || b.HiddenOnMap || b.BreakMapBefore)
+            {
+                Estimated = true;
+                return;
+            }
+            double[] Position(double dmi)
+            {
+                double f = (dmi - start) / step;
+                return new[] { a.Lon + (b.Lon - a.Lon) * f, a.Lat + (b.Lat - a.Lat) * f };
+            }
+            var path = Paths.LastOrDefault();
+            if (path == null || path.Last()[0] != a.Lon || path.Last()[1] != a.Lat)
+            {
+                path = new List<double[]> { Position(from) };
+                Paths.Add(path);
+            }
+            path.Add(to == b.Dmi.Value ? new[] { b.Lon, b.Lat } : Position(to));
+        }
+    }
+
     internal sealed class GpsDiagnosticTrack
     {
         private const double GapSeconds = 5;
@@ -109,6 +147,51 @@ namespace XRDataProcess
         public string Name, Source, Sampling;
         public bool Mapped;
         public List<GpsCoverageMark> Marks;
+
+        public readonly List<GpsDistanceBand> Bands = new List<GpsDistanceBand>();
+        public string BandSummary;
+
+        // 以工程累计里程为基准，跨百米步长按比例拆分；校准桩号、地图缩放和显示抽样均不参与计算。
+        public void BuildBands(HashSet<double> pauseStarts)
+        {
+            if (!Mapped || Points.Count < 2 || Bands.Count > 0 ||
+                Points.Any(p => !p.Dmi.HasValue || p.Dmi < 0)) return;
+            for (int i = 1; i < Points.Count; i++)
+                if (Points[i].Dmi <= Points[i - 1].Dmi) return;
+            GpsDistanceBand band = null;
+            double boundary = 0;
+            for (int i = 1; i < Points.Count; i++)
+            {
+                var a = Points[i - 1];
+                var b = Points[i];
+                double from = a.Dmi.Value, end = b.Dmi.Value;
+                bool pause = pauseStarts != null && pauseStarts.Contains(from) && end - from <= 2;
+                double length = pause ? end - from : Between(a, b);
+                while (from < end)
+                {
+                    if (band == null || from >= boundary)
+                    {
+                        boundary = (Math.Floor(from / 100) + 1) * 100;
+                        band = new GpsDistanceBand { From = from };
+                        Bands.Add(band);
+                    }
+                    if (from == a.Dmi.Value) a.Band = band;
+                    double to = Math.Min(boundary, end);
+                    band.Append(a, b, from, to, length, pause);
+                    from = to;
+                }
+                b.Band = band;
+            }
+            double span = End.Dmi.Value - Start.Dmi.Value;
+            double percent = (Bands.Sum(b => b.Length) - span) * 100 / span;
+            BandSummary = $"覆盖 {span:0.##} 米    总偏差 {percent:+0.00;-0.00;0.00}%";
+            foreach (var group in Points.GroupBy(p => p.Band))
+            {
+                var segment = group.Key;
+                Issue(GpsDistanceBand.Level(segment.Deviation) == 0 ? "提示" : "警告",
+                    "百米偏差", segment.Detail, group.First());
+            }
+        }
 
         public void SetCoverage(List<GpsCoverageMark> marks)
         {

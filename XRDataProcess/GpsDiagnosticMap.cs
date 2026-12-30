@@ -21,6 +21,7 @@ namespace XRDataProcess
         private readonly Label state = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
         private WebView2 browser;
         private List<GpsCoverageMark> marks;
+        private GpsDiagnosticTrack active;
         private IList<GpsDiagnosticTrack> tracks = Array.Empty<GpsDiagnosticTrack>();
         private GpsDiagnosticPoint selection;
         private bool ready, attempted, fitRequested;
@@ -102,6 +103,8 @@ namespace XRDataProcess
         {
             tracks = visible;
             marks = coverage;
+            active = coverage == null ? null : visible.FirstOrDefault(t => t.Marks == coverage);
+            selection = null;
             SendTracks();
         }
 
@@ -120,7 +123,7 @@ namespace XRDataProcess
         private void SendSelection(bool center)
         {
             if (selection?.HasPosition == true)
-                Post(new { type = "locate", lng = selection.Lon, lat = selection.Lat, center });
+                Post(new { type = "locate", lng = selection.Lon, lat = selection.Lat, center, detail = selection.Band?.Detail, color = selection.Band?.Color });
         }
 
         private void SendTracks()
@@ -131,7 +134,8 @@ namespace XRDataProcess
                 color = ColorTranslator.ToHtml(track.DisplayColor),
                 segments = DisplaySegments(track)
             }).ToArray();
-            Post(new { type = "tracks", tracks = data, marks });
+            var bands = active?.Bands.Select(b => new { color = b.Color, paths = b.Paths }).ToArray();
+            Post(new { type = "tracks", tracks = data, marks, bands, summary = active?.BandSummary });
             SendSelection(false);
         }
 
@@ -203,6 +207,8 @@ namespace XRDataProcess
                     double dx = (lon - point.Lon) * scale;
                     double dy = lat - point.Lat;
                     double squared = dx * dx + dy * dy;
+                    // 同一位置叠有原始点时，优先选中上层的百米段。
+                    if (track == active && squared <= radius * radius / 4) squared -= radius * radius;
                     if (squared >= best) continue;
                     best = squared;
                     selectedTrack = track;

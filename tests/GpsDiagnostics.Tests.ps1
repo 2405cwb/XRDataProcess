@@ -59,6 +59,20 @@ static class DiagnosticsTests
         matched.CheckCoverage(joined);
         Assert(joined.Points.Count == 2 && matched.Points[0].OutsideGps && !matched.Points[1].OutsideGps &&
             !matched.Points[1].AcrossGap, "分段定位覆盖范围或跨日时间异常");
+        var split = GpsDiagnosticTrack.Read("上下行分段", "GPS2Mile.txt", utc, true, new[] {
+            "120000000 107 30 0 0 992", "120001000 107 30.00089 0 99 893",
+            "120002000 107 30.00091 0 101 891", "120003000 107 30.00175 0 194 798" });
+        split.BuildBands(null);
+        Assert(split.Bands.Count == 2 && split.Bands[0].To == 100 && split.Bands[1].From == 100 &&
+            split.Bands[1].To == 194 && Math.Abs(split.Bands.Sum(b => b.Length) - split.Length) < 1e-7,
+            "按编码器里程拆分跨界步长和不足百米的尾段");
+        Assert(GpsDistanceBand.Level(5) == 0 && GpsDistanceBand.Level(-5.01) == 1 &&
+            GpsDistanceBand.Level(-10) == 1 && GpsDistanceBand.Level(10.01) == 2, "偏差颜色分界");
+        var paused = GpsDiagnosticTrack.Read("暂停", "GPS2Mile.txt", utc, true, new[] {
+            "120000000 107 30 0 98 2", "120010000 107 31 0 100 0" });
+        paused.BuildBands(new HashSet<double> { 98 });
+        Assert(paused.Bands.Count == 1 && paused.Bands[0].Length == 2 && paused.Bands[0].Paths.Count == 0,
+            "暂停步长不累计跨段直线");
         string trigger = Path.Combine(args[1], "trigger.txt");
         var input = new GpsDiagnosticSource { Name = "trigger", HasSync = true, TriggerPath = trigger, SyncPath = trigger };
         DateTime dateKnown = new DateTime(2026, 11, 11);

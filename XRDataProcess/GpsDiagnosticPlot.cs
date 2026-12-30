@@ -15,6 +15,8 @@ namespace XRDataProcess
         private double centerX, centerY, scaleX = 1, scaleY = 1, longitudeScale = 1;
         private int mode;
         private List<GpsCoverageMark> marks;
+        private GpsDiagnosticTrack active;
+        private RectangleF legend;
         private DateTime origin;
         private Point down, last;
         private GpsDiagnosticPoint selection;
@@ -33,6 +35,8 @@ namespace XRDataProcess
             tracks = visible;
             mode = view;
             marks = coverage;
+            active = mode == 0 && coverage != null ? visible.FirstOrDefault(t => t.Marks == coverage) : null;
+            selection = null;
             Fit();
         }
 
@@ -134,7 +138,11 @@ namespace XRDataProcess
                         e.Graphics.DrawRectangle(pen, previous.Value.X - 3, previous.Value.Y - 3, 6, 6);
                 }
             }
-            if (mode == 0 && marks != null) DrawCoverage(e.Graphics);
+            if (mode == 0 && marks != null)
+            {
+                DrawBands(e.Graphics);
+                DrawCoverage(e.Graphics);
+            }
             if (selection != null && selection.HasPosition && Coordinates(selection, out double sx, out double sy))
             {
                 PointF p = Screen(sx, sy);
@@ -150,6 +158,45 @@ namespace XRDataProcess
                 _ => "经纬度轨迹  ·  北 ↑"
             };
             e.Graphics.DrawString(label, Font, Brushes.DimGray, 8, 8);
+        }
+
+        private void DrawBands(Graphics g)
+        {
+            legend = RectangleF.Empty;
+            if (active?.BandSummary == null) return;
+            foreach (var band in active.Bands)
+            {
+                using (var pen = new Pen(ColorTranslator.FromHtml(band.Color), 5) { LineJoin = LineJoin.Round })
+                    foreach (var path in band.Paths)
+                        g.DrawLines(pen, path.Select(p => Screen(p[0] * longitudeScale, p[1])).ToArray());
+            }
+            foreach (var band in active.Bands.Skip(1))
+            {
+                var first = band.Paths.FirstOrDefault()?.FirstOrDefault();
+                if (first == null) continue;
+                var p = Screen(first[0] * longitudeScale, first[1]);
+                g.FillEllipse(Brushes.White, p.X - 3, p.Y - 3, 6, 6);
+                g.DrawEllipse(Pens.DarkSlateGray, p.X - 3, p.Y - 3, 6, 6);
+            }
+            string detail = selection?.Band?.Detail ?? active.BandSummary;
+            float width = Math.Max(g.MeasureString(detail, Font).Width, g.MeasureString("100 米偏差    ● ≤5%    ● >5% 至 10%    ● >10%", Font).Width) + 36;
+            legend = new RectangleF(Width - width - 12, 12, width, Font.Height * 2 + 24);
+            if (marks.Any(m => legend.Contains(Screen(m.Lon * longitudeScale, m.Lat))))
+                legend.X = Math.Max(10, (Width - width) / 2);
+            g.FillRectangle(Brushes.White, legend);
+            g.DrawRectangle(Pens.LightSlateGray, legend.X, legend.Y, width, legend.Height);
+            float x = legend.Left + 12;
+            void Key(string title, string color)
+            {
+                using (var brush = new SolidBrush(ColorTranslator.FromHtml(color)))
+                    g.DrawString(title, Font, brush, x, legend.Top + 8);
+                x += g.MeasureString(title, Font).Width + 8;
+            }
+            Key("100 米偏差", "#263b50");
+            Key("● ≤5%", "#087F76");
+            Key("● >5% 至 10%", "#C36A00");
+            Key("● >10%", "#D12C37");
+            g.DrawString(detail, Font, Brushes.DarkSlateGray, legend.Left + 12, legend.Top + Font.Height + 14);
         }
 
         private void DrawCoverage(Graphics g)
@@ -184,7 +231,7 @@ namespace XRDataProcess
                 {
                     var box = new RectangleF(pos.X, pos.Y, w, h);
                     if (box.Left < 3 || box.Top < 3 || box.Right > Width - 3 || box.Bottom > Height - 3 ||
-                        occupied.Any(r => r.IntersectsWith(box))) continue;
+                        legend.IntersectsWith(box) || occupied.Any(r => r.IntersectsWith(box))) continue;
                     g.DrawLine(pen, x, y, pos.X + w / 2, pos.Y + h / 2);
                     g.FillRectangle(Brushes.White, box);
                     g.DrawRectangle(pen, pos.X, pos.Y, w, h);
@@ -227,6 +274,7 @@ namespace XRDataProcess
                     if (!Coordinates(point, out double x, out double y)) continue;
                     PointF p = Screen(x, y);
                     double distance = (p.X - e.X) * (p.X - e.X) + (p.Y - e.Y) * (p.Y - e.Y);
+                    if (track == active && distance <= 36) distance -= 100;
                     if (distance >= best) continue;
                     best = distance;
                     selectedTrack = track;
