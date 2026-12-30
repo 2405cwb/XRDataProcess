@@ -29,6 +29,7 @@ namespace XRDataProcess
         public string[] Rows;
         public bool Partial;
         public bool Interrupted;
+        public string Sync, Gps;
         public string Note;
 
         public string WriteToProject(string projectPath)
@@ -116,7 +117,8 @@ namespace XRDataProcess
         internal bool Segmented;
         internal GpsEmergencyPlan EmergencyPlan { get; set; }
         internal GpsExceptionTrack ExceptionTrack;
-        internal void OfferExceptionTrack(string[] rows, double projectDmi, bool partial, string reason, bool interrupted = false)
+        internal List<GpsCoverageMark> Coverage;
+        internal void OfferExceptionTrack(string[] rows, double projectDmi, bool partial, string reason, List<GpsCoverageMark> coverage, bool interrupted = false)
         {
             if (rows.Length < 2 || !(projectDmi > 0) || double.IsInfinity(projectDmi) ||
                 (ExceptionTrack != null && (partial || !ExceptionTrack.Partial))) return;
@@ -137,8 +139,10 @@ namespace XRDataProcess
             string risk = partial
                 ? "这是部分轨迹，不代表工程全程；提交可能被退回。"
                 : interrupted ? "中间定位异常，提交可能被退回。" : "轨迹长度偏差超过 ±5%，提交可能被退回。";
+            Coverage = coverage;
             ExceptionTrack = new GpsExceptionTrack
             {
+                Sync = SyncSource, Gps = GpsSource,
                 Rows = rows,
                 Partial = partial,
                 Interrupted = interrupted,

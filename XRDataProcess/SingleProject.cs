@@ -10587,7 +10587,7 @@ namespace XRDataProcess
                 if (!GetGPSMileMapping(track, pauseStarts, out matchedRows, out var partialTrack, out var clippedSync))
                 {
                     if (partialTrack != null)
-                        result.OfferExceptionTrack(partialTrack, _ProjectInfo._EndDmi, true, "工程首尾缺少 GPS 定位，未覆盖区间没有外推。" + track.Review);
+                        result.OfferExceptionTrack(partialTrack, _ProjectInfo._EndDmi, true, "工程首尾缺少 GPS 定位，未覆盖区间没有外推。" + track.Review, track.Coverage);
                     if (result.AttemptNotes.Count == 0) result.AddDetail("无法完成时间与里程匹配。");
                     return false;
                 }
@@ -10595,13 +10595,13 @@ namespace XRDataProcess
                 {
                     result.AddDetail(lengthCheck);
                     if (lengthCheck.StartsWith("工程里程校验未通过：", StringComparison.Ordinal))
-                        result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck + track.Review, track.NeedsReview);
+                        result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck + track.Review, track.Coverage, track.NeedsReview);
                     return false;
                 }
                 if (track.NeedsReview)
                 {
                     result.AddDetail(lengthCheck);
-                    result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck + track.Review, true);
+                    result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck + track.Review, track.Coverage, true);
                     return false;
                 }
                 if (clippedSync != null)
@@ -10620,6 +10620,7 @@ namespace XRDataProcess
             File.WriteAllLines(GpsMatchOutput("GenerateGPSMessage.txt"), messages);
             result.LengthCheck = lengthCheck;
             result.MatchedRows = matchedRows;
+            result.Coverage = track.Coverage;
             result.ExceptionTrack = null;
             result.Success = true;
             return true;

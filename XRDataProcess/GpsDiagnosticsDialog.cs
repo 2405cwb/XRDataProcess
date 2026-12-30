@@ -123,6 +123,7 @@ namespace XRDataProcess
             Controls.Add(layout);
 
             layers.ItemCheck += (_, __) => { if (!refreshing && IsHandleCreated) BeginInvoke((Action)RefreshPlot); };
+            layers.SelectedIndexChanged += (_, __) => { if (!refreshing) RefreshPlot(); };
             view.SelectedIndexChanged += (_, __) => RefreshPlot();
             void SelectPoint(GpsDiagnosticTrack track, GpsDiagnosticPoint point)
             {
@@ -169,6 +170,7 @@ namespace XRDataProcess
                     tracks.AddRange(await Task.Run(LoadTracks));
                     UpdateTracks();
                 });
+                if (!IsDisposed && sources.Any(s => s.HasSync)) await Calculate(false);
             };
         }
 
@@ -299,26 +301,34 @@ namespace XRDataProcess
         {
             var result = run.Result;
             var output = new List<GpsDiagnosticTrack>();
-            string gpsPath = result.Segmented ? result.GpsSource : result.GpsSource == null ? run.RequestedGps : Path.Combine(root, result.GpsSource);
-            if (run.Outputs.TryGetValue("GPS2Mile.txt", out var lines))
+            // 失败时取与异常候选同一轮的轨迹和标注，最后尝试的来源可能没有数据。
+            var candidate = result.EmergencyPlan == null ? result.ExceptionTrack : null;
+            string gpsName = candidate?.Gps ?? result.GpsSource;
+            bool merged = candidate == null && result.Segmented;
+            string gpsPath = merged || candidate != null ? gpsName : gpsName == null ? run.RequestedGps : Path.Combine(root, gpsName);
+            if (candidate != null)
+                output.Add(GpsDiagnosticTrack.Read(name + (candidate.Partial ? " · 部分轨迹" : " · 校验未通过"),
+                    "异常候选", project.GpsDiagnosticDate, true, candidate.Rows));
+            else if (run.Outputs.TryGetValue("GPS2Mile.txt", out var lines))
                 output.Add(GpsDiagnosticTrack.Read(name + (result.Success ? " · GPS2Mile" : " · 校验未通过"),
                     "GPS2Mile.txt", project.GpsDiagnosticDate, true, lines));
             if (run.EmergencyOutputs.TryGetValue("GPS2Mile.txt", out var estimated))
                 output.Add(GpsDiagnosticTrack.Read(name + " · 应急估算", "GPS2Mile.txt", project.GpsDiagnosticDate, true, estimated));
             if (output.Count == 0) output.Add(new GpsDiagnosticTrack { Name = name + " · 无成果" });
             var raw = originals.FirstOrDefault(t => !t.Mapped && string.Equals(t.Source, gpsPath, StringComparison.OrdinalIgnoreCase));
-            if (result.Segmented && run.Outputs.TryGetValue("GPSInfo.txt", out var fixes))
+            if (merged && run.Outputs.TryGetValue("GPSInfo.txt", out var fixes))
                 raw = GpsDiagnosticTrack.Read("分段定位", "GPSInfo.txt", project.GpsDiagnosticDate, lines: fixes, normalizedGps: true);
             if (raw != null)
                 foreach (var track in output.Where(t => t.Mapped && !t.Name.EndsWith("应急估算", StringComparison.Ordinal)))
                     track.CheckCoverage(raw);
             var primary = output[0];
-            primary.Source = "GPS " + Relative(gpsPath) + "  /  " + string.Join(", ", run.SyncInputs.Select(Relative));
+            if (result.Success || candidate != null) primary.SetCoverage(result.Coverage);
+            primary.Source = "GPS " + Relative(gpsPath) + "  /  " + (candidate?.Sync ?? string.Join(", ", run.SyncInputs.Select(Relative)));
             primary.Issue(result.Success ? "提示" : "警告", result.Status,
-                "同步 " + result.SyncSource + "  /  GPS " + Relative(gpsPath));
+                "同步 " + (candidate?.Sync ?? result.SyncSource) + "  /  GPS " + Relative(gpsPath));
             foreach (string detail in result.Details.Concat(result.ProcessLines()).Where(line => !string.IsNullOrWhiteSpace(line)))
                 primary.Issue(result.Success ? "提示" : "警告", "匹配记录", detail);
-            if (run.Outputs.TryGetValue("GPSTime2Dmi.txt", out var clocks))
+            if (candidate == null && run.Outputs.TryGetValue("GPSTime2Dmi.txt", out var clocks))
                 AddSyncStats(primary, clocks, raw);
             return output;
         }
@@ -455,15 +465,18 @@ namespace XRDataProcess
         private void RefreshPlot()
         {
             var visible = layers.CheckedItems.Cast<GpsDiagnosticTrack>().ToList();
+            var selected = layers.SelectedItem as GpsDiagnosticTrack;
+            var marks = selected != null && visible.Contains(selected) ? selected.Marks : null;
+            marks = marks ?? visible.LastOrDefault(t => t.Marks != null)?.Marks;
             bool showMap = view.SelectedIndex == 0;
             onlineMap.Visible = showMap;
             plot.Visible = !showMap;
             if (showMap)
             {
-                onlineMap.SetTracks(visible);
+                onlineMap.SetTracks(visible, marks);
                 _ = onlineMap.OpenAsync();
             }
-            else plot.SetTracks(visible, view.SelectedIndex - 1);
+            else plot.SetTracks(visible, view.SelectedIndex - 1, marks);
         }
 
         private void Locate(GpsDiagnosticTrack track, GpsDiagnosticPoint point)

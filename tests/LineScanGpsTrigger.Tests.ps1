@@ -20,6 +20,8 @@ $parser = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/LineScanGp
 $recovery = [IO.File]::ReadAllText((Join-Path $workspace "XRDataProcess/GpsEmergencyRecovery.cs"))
 $recovery = $recovery.Substring($recovery.IndexOf("namespace XRDataProcess"))
 $parser = $parser.Substring($parser.IndexOf('namespace XRDataProcess'))
+$coverage = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/GpsCoverage.cs'))
+$coverage = $coverage.Substring($coverage.IndexOf('namespace XRDataProcess'))
 $segments = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/GpsSegmentSource.cs'))
 $segments = $segments.Substring($segments.IndexOf('namespace XRDataProcess')).Replace('SingleProject.CalculateHaversineDistance','GpsPipelineProbe.CalculateHaversineDistance')
 $model = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/GpsMatchingBatchDialog.cs'))
@@ -114,6 +116,8 @@ public static class LineScanParserTests {
             var result = probe.MappingGPS2MileAsync().GetAwaiter().GetResult();
             if (mode == "missing")
             {
+                Check(result.Coverage.Count == 3 && result.Coverage[2].Link &&
+                    Math.Abs(result.Coverage[2].Meters - 60) < 0.001, "missing measured gap");
                 Check(result.ExceptionTrack != null && result.ExceptionTrack.Interrupted, "missing confirmation");
                 Check(result.ExceptionTrack.Note.Contains("有效区间 140.00 米"), "wrong valid length");
             }
@@ -189,6 +193,9 @@ public static class LineScanParserTests {
                 Check(result.Rounds.SelectMany(round => round.Attempts).SelectMany(attempt => attempt.Notes)
                     .Any(note => note.Contains("首尾缺失超限")), scenario + ": coverage explanation missing");
                 Check(!File.Exists(Path.Combine(project, "GPS2Mile.txt")), scenario + ": incomplete track published");
+                int edge = scenario == "head-uncovered" ? 0 : 1;
+                Check(result.Coverage[edge].Detail.Contains("12 米（6.00%）") && !result.Coverage[1-edge].Alert,
+                    "endpoint coverage mismatch");
                 Check(result.ExceptionTrack != null && result.ExceptionTrack.Partial, scenario + ": no covered interval for manual export");
             }
             if (scenario.StartsWith("length-"))
@@ -270,7 +277,7 @@ public static class LineScanParserTests {
     }
 }
 '@
-Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $recovery + $segments + $testCode)
+Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $recovery + $segments + $coverage + $testCode)
 [LineScanParserTests]::Run()
 Write-Output ('Parser checks passed: ' + [LineScanParserTests]::Checks)
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('XR-LineScanGps-' + [guid]::NewGuid().ToString('N'))

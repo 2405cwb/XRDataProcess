@@ -14,6 +14,7 @@ namespace XRDataProcess
         private IList<GpsDiagnosticTrack> tracks = Array.Empty<GpsDiagnosticTrack>();
         private double centerX, centerY, scaleX = 1, scaleY = 1, longitudeScale = 1;
         private int mode;
+        private List<GpsCoverageMark> marks;
         private DateTime origin;
         private Point down, last;
         private GpsDiagnosticPoint selection;
@@ -27,10 +28,11 @@ namespace XRDataProcess
 
         public static Color TrackColor(int index) => Colors[index % Colors.Length];
 
-        public void SetTracks(IList<GpsDiagnosticTrack> visible, int view)
+        public void SetTracks(IList<GpsDiagnosticTrack> visible, int view, List<GpsCoverageMark> coverage = null)
         {
             tracks = visible;
             mode = view;
+            marks = coverage;
             Fit();
         }
 
@@ -75,6 +77,7 @@ namespace XRDataProcess
 
         private bool Coordinates(GpsDiagnosticPoint point, out double x, out double y)
         {
+            if (mode == 0 && point.HiddenOnMap) { x = y = 0; return false; }
             switch (mode)
             {
                 case 1: x = (point.Time - origin).TotalSeconds; y = point.Distance; return point.HasTime;
@@ -115,7 +118,7 @@ namespace XRDataProcess
                     {
                         if (!Coordinates(point, out double x, out double y)) continue;
                         PointF next = Screen(x, y);
-                        if (!previous.HasValue || point.BreakBefore)
+                        if (!previous.HasValue || point.BreakBefore || (mode == 0 && point.BreakMapBefore))
                         {
                             e.Graphics.FillEllipse(brush, next.X - 2, next.Y - 2, 4, 4);
                             lastPainted = next;
@@ -131,6 +134,7 @@ namespace XRDataProcess
                         e.Graphics.DrawRectangle(pen, previous.Value.X - 3, previous.Value.Y - 3, 6, 6);
                 }
             }
+            if (mode == 0 && marks != null) DrawCoverage(e.Graphics);
             if (selection != null && selection.HasPosition && Coordinates(selection, out double sx, out double sy))
             {
                 PointF p = Screen(sx, sy);
@@ -146,6 +150,49 @@ namespace XRDataProcess
                 _ => "经纬度轨迹  ·  北 ↑"
             };
             e.Graphics.DrawString(label, Font, Brushes.DimGray, 8, 8);
+        }
+
+        private void DrawCoverage(Graphics g)
+        {
+            var occupied = new List<RectangleF>();
+            using (var font = new Font(Font, FontStyle.Bold))
+            using (var dash = new Pen(Color.Firebrick, 3) { DashStyle = DashStyle.Dash })
+            using (var halo = new Pen(Color.White, 6))
+            foreach (var mark in marks)
+            {
+                var a = Screen(mark.Lon * longitudeScale, mark.Lat);
+                var b = mark.Link ? Screen(mark.EndLon * longitudeScale, mark.EndLat) : a;
+                if (mark.Link)
+                {
+                    g.DrawLine(halo, a, b);
+                    g.DrawLine(dash, a, b);
+                }
+                var pen = mark.Alert ? Pens.Firebrick : Pens.Teal;
+                var brush = mark.Alert ? Brushes.Firebrick : Brushes.Teal;
+                foreach (var p in mark.Link ? new[] { a, b } : new[] { a })
+                {
+                    g.FillEllipse(Brushes.White, p.X - 7, p.Y - 7, 14, 14);
+                    g.FillEllipse(brush, p.X - 5, p.Y - 5, 10, 10);
+                }
+                float x = (a.X + b.X) / 2, y = (a.Y + b.Y) / 2;
+                if (x < 0 || x > Width || y < 0 || y > Height) continue;
+                string text = mark.Title + (string.IsNullOrEmpty(mark.Detail) ? "" : Environment.NewLine + mark.Detail);
+                var size = g.MeasureString(text, font);
+                float w = size.Width + 16, h = size.Height + 10;
+                foreach (var pos in new[] { new PointF(x+15,y-h/2), new PointF(x-15-w,y-h/2),
+                    new PointF(x-w/2,y+15), new PointF(x-w/2,y-15-h), new PointF(x+15,y+15), new PointF(x-w-15,y-15-h) })
+                {
+                    var box = new RectangleF(pos.X, pos.Y, w, h);
+                    if (box.Left < 3 || box.Top < 3 || box.Right > Width - 3 || box.Bottom > Height - 3 ||
+                        occupied.Any(r => r.IntersectsWith(box))) continue;
+                    g.DrawLine(pen, x, y, pos.X + w / 2, pos.Y + h / 2);
+                    g.FillRectangle(Brushes.White, box);
+                    g.DrawRectangle(pen, pos.X, pos.Y, w, h);
+                    g.DrawString(text, font, brush, pos.X + 8, pos.Y + 5);
+                    occupied.Add(box);
+                    break;
+                }
+            }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)

@@ -15,6 +15,7 @@ namespace XRDataProcess
         public bool NeedsReview;
         private Dictionary<DateTime, int> index;
         private readonly HashSet<int> interruptions = new HashSet<int>();
+        public readonly List<GpsCoverageMark> Coverage = new List<GpsCoverageMark>();
         public readonly List<string> Intervals = new List<string>();
         private List<string> originalLines;
         public IEnumerable<string> OutputLines => originalLines ?? Points.Select(point => point.ToString());
@@ -174,6 +175,12 @@ namespace XRDataProcess
         public void Inspect(List<MapGPSMile> rows, int first, int last, HashSet<double> pauses, double project)
         {
             if (first < 0 || last <= first || !(project > 0)) return;
+            foreach (int i in new[] { first, last })
+            {
+                var row = rows[i];
+                Coverage.Add(GpsCoverageMark.Endpoint(i == first, row._gpsinfo._longitude, row._gpsinfo._latitude,
+                    row._dmi, row._mile, project));
+            }
             double limit = GapLimit(), missing = 0, valid = 0, measured = 0;
             int gaps = 0, jumps = 0, cursor = 1, lastBad = -1;
             for (int i = first + 1; i <= last; i++)
@@ -197,8 +204,18 @@ namespace XRDataProcess
                         // 边界步长的一部分可能横跨长缺口，不能把跳变距离按时间摊入有效区间。
                         validDistance += Distance(left, right) * overlap / Seconds(left, right);
                     }
-                    else if (lastBad != j)
+                    else
                     {
+                        double from = a._dmi + (b._dmi - a._dmi) * Math.Max(0, Seconds(a._gpsinfo, left)) / elapsed;
+                        double meters = (b._dmi - a._dmi) * overlap / elapsed;
+                        if (lastBad != j)
+                            Coverage.Add(new GpsCoverageMark { Link = true, From = from,
+                                Lon = left._longitude, Lat = left._latitude, EndLon = right._longitude, EndLat = right._latitude });
+                        var mark = Coverage[Coverage.Count - 1];
+                        mark.To = from + meters;
+                        mark.Meters += meters;
+                        mark.Title = $"{(gap ? "缺失" : "跳变")} {mark.Meters:0.##} 米";
+                        if (lastBad == j) continue;
                         if (gap) gaps++; else jumps++;
                         lastBad = j;
                         interruptions.Add(j);

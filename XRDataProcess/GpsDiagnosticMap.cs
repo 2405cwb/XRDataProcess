@@ -20,6 +20,7 @@ namespace XRDataProcess
         private const string PageUrl = "https://gps-diagnostics.invalid/";
         private readonly Label state = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
         private WebView2 browser;
+        private List<GpsCoverageMark> marks;
         private IList<GpsDiagnosticTrack> tracks = Array.Empty<GpsDiagnosticTrack>();
         private GpsDiagnosticPoint selection;
         private bool ready, attempted, fitRequested;
@@ -97,9 +98,10 @@ namespace XRDataProcess
             state.BringToFront();
         }
 
-        public void SetTracks(IList<GpsDiagnosticTrack> visible)
+        public void SetTracks(IList<GpsDiagnosticTrack> visible, List<GpsCoverageMark> coverage = null)
         {
             tracks = visible;
+            marks = coverage;
             SendTracks();
         }
 
@@ -129,7 +131,7 @@ namespace XRDataProcess
                 color = ColorTranslator.ToHtml(track.DisplayColor),
                 segments = DisplaySegments(track)
             }).ToArray();
-            Post(new { type = "tracks", tracks = data });
+            Post(new { type = "tracks", tracks = data, marks });
             SendSelection(false);
         }
 
@@ -142,12 +144,13 @@ namespace XRDataProcess
             for (int i = 0; i < track.Points.Count; i++)
             {
                 var point = track.Points[i];
-                if (segment == null || point.BreakBefore)
+                if (point.HiddenOnMap) continue;
+                if (segment == null || point.BreakBefore || point.BreakMapBefore)
                 {
                     segment = new List<double[]>();
                     segments.Add(segment);
                 }
-                if (segment.Count == 0 || i % stride == 0 || i == track.Points.Count - 1 || track.Points[i + 1].BreakBefore)
+                if (segment.Count == 0 || i % stride == 0 || i == track.Points.Count - 1 || track.Points[i + 1].BreakBefore || track.Points[i + 1].HiddenOnMap || track.Points[i + 1].BreakMapBefore)
                     segment.Add(new[] { Math.Round(point.Lon, 7), Math.Round(point.Lat, 7) });
             }
             return segments;
@@ -196,6 +199,7 @@ namespace XRDataProcess
             foreach (var track in tracks)
                 foreach (var point in track.Points)
                 {
+                    if (point.HiddenOnMap) continue;
                     double dx = (lon - point.Lon) * scale;
                     double dy = lat - point.Lat;
                     double squared = dx * dx + dy * dy;

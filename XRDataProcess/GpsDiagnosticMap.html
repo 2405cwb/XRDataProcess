@@ -9,10 +9,12 @@ html, body, #map { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 body { background: #f7fafd; font: 13px "Microsoft YaHei UI", sans-serif; color: #263b50; }
 #state { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10000;
     padding: 7px 12px; background: #fff; border: 1px solid #ccd8e5; border-radius: 4px; }
+#coverage {position:absolute; inset:0; pointer-events:none; z-index:900; width:100%; height:100%}
 </style>
 </head>
 <body>
 <div id="map" aria-label="天地图 GPS 轨迹"></div>
+<canvas id="coverage"></canvas>
 <div id="state" role="status">正在加载天地图…</div>
 <script src="__TIANDITU_API__"></script>
 <script>
@@ -25,6 +27,65 @@ let overlays = [];
 let marker;
 let bounds;
 let receivedTracks = false;
+
+let marks = [];
+let redraw = 0;
+function scheduleCoverage() {
+    if (!redraw) redraw = requestAnimationFrame(drawCoverage);
+}
+
+function drawCoverage() {
+    redraw = 0;
+    const canvas = document.getElementById("coverage");
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+    if (!marks.length || !w || !h) return;
+    const g = canvas.getContext("2d");
+    g.scale(ratio, ratio);
+    g.font = 'bold 14px "Microsoft YaHei UI", sans-serif';
+    g.textBaseline = "middle";
+    const pixel = (lon, lat) => map.lngLatToContainerPoint(new T.LngLat(lon, lat));
+    const placed = [];
+    const red = "#bf2530";
+    const labels = [];
+    for (const m of marks) {
+        const a = pixel(m.Lon, m.Lat);
+        const b = m.Link ? pixel(m.EndLon, m.EndLat) : a;
+        if (m.Link) {
+            g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y);
+            g.strokeStyle = "white"; g.lineWidth = 6; g.stroke();
+            g.setLineDash([9,6]); g.strokeStyle = red; g.lineWidth = 3; g.stroke();
+            g.setLineDash([]);
+        }
+        const color = m.Alert ? red : "#14546a";
+        for (const p of m.Link ? [a,b] : [a]) {
+            g.beginPath(); g.arc(p.x,p.y,m.Link ? 4 : 6,0,2*Math.PI);
+            g.fillStyle = color; g.fill(); g.strokeStyle = "white"; g.lineWidth = 2; g.stroke();
+        }
+        labels.push({m,color,x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+    }
+    for (const {m,color,x,y} of labels) {
+        if (x < 0 || y < 0 || x > w || y > h) continue;
+        const width = Math.ceil(Math.max(g.measureText(m.Title).width,g.measureText(m.Detail || "").width))+22;
+        const height = m.Detail ? 54 : 32;
+        const offsets = [[16,-height/2],[-width-16,-height/2],[-width/2,16],[-width/2,-height-16],
+            [16,16],[-width-16,-height-16],[16,-height-16],[-width-16,16]];
+        for (const [dx,dy] of offsets) {
+            const l = x+dx, t = y+dy, r = l+width, b = t+height;
+            if (l<5 || t<5 || r>w-5 || b>h-5 || (l<50 && t<95)) continue;
+            if (placed.some(p => l<p.r+4 && r>p.l-4 && t<p.b+4 && b>p.t-4)) continue;
+            placed.push({l,t,r,b});
+            g.strokeStyle = color; g.lineWidth = 1.5;
+            g.beginPath(); g.moveTo(x,y); g.lineTo(l+width/2,t+height/2); g.stroke();
+            g.fillStyle = "white"; g.fillRect(l,t,width,height); g.strokeRect(l,t,width,height);
+            g.fillStyle = color; g.fillText(m.Title,l+11,t+16);
+            if (m.Detail) g.fillText(m.Detail,l+11,t+38);
+            break;
+        }
+    }
+}
 
 function fit() {
     if (!bounds) return;
@@ -60,6 +121,7 @@ function updateTracks(tracks) {
     }
     if (bounds && !receivedTracks) fit();
     receivedTracks = receivedTracks || !!bounds;
+    scheduleCoverage();
 }
 
 function locate(point) {
@@ -87,6 +149,8 @@ function initialize() {
             type: "pick", lng: event.lnglat.lng, lat: event.lnglat.lat, zoom: instance.getZoom()
         }));
         map = instance;
+        for (const event of ["move", "zoom", "moveend", "zoomend", "resize"]) instance.on(event, scheduleCoverage);
+        window.addEventListener("resize", scheduleCoverage);
         state.hidden = true;
         bridge.postMessage({ type: "ready" });
     } catch {
@@ -99,7 +163,7 @@ bridge.addEventListener("message", event => {
     if (!map) return;
     try {
         const message = event.data;
-        if (message.type === "tracks") updateTracks(message.tracks);
+        if (message.type === "tracks") { marks = message.marks || []; updateTracks(message.tracks); }
         else if (message.type === "locate") locate(message);
         else if (message.type === "fit") fit();
     } catch {

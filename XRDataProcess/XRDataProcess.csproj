@@ -556,6 +556,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="A8TotalProcessor.cs" />
+    <Compile Include="GpsCoverage.cs" />
     <Compile Include="GpsDiagnostics.cs" />
     <Compile Include="LbiTrackDialog.cs">
       <SubType>Form</SubType>

@@ -85,7 +85,7 @@ namespace XRDataProcess
         public bool HasPosition = true;
         public bool HasTime = true;
         public bool OutsideGps, AcrossGap;
-        public bool BreakBefore;
+        public bool BreakBefore, HiddenOnMap, BreakMapBefore;
         public string Quality, Satellites, Origin;
         public override string ToString() => string.Format(
             "{0}   经度 {1:F7}   纬度 {2:F7}   高程 {3:F2} m   累计 {4:F2} m\r\n编码器 {5:F2} m   桩号 {6:F2}   第 {7} 行   定位质量 {8}   卫星 {9}\r\n采样间隔 {11:F3} s   相邻速度 {12:F1} km/h\r\n{10}",
@@ -108,6 +108,39 @@ namespace XRDataProcess
         private const double MaxSpeed = 60;
         public string Name, Source, Sampling;
         public bool Mapped;
+        public List<GpsCoverageMark> Marks;
+
+        public void SetCoverage(List<GpsCoverageMark> marks)
+        {
+            if (marks == null || marks.Count < 2 || Points.Count == 0) return;
+            Marks = marks;
+            int gap = 2;
+            bool split = false;
+            foreach (var point in Points)
+            {
+                if (!point.Dmi.HasValue) continue;
+                double dmi = point.Dmi.Value;
+                while (gap < marks.Count && dmi >= marks[gap].To)
+                {
+                    split = true;
+                    gap++;
+                }
+                point.HiddenOnMap = dmi < marks[0].From || dmi > marks[1].To ||
+                    (gap < marks.Count && dmi > marks[gap].From);
+                if (!point.HiddenOnMap)
+                {
+                    point.BreakMapBefore = split;
+                    split = false;
+                }
+            }
+            int index = 0;
+            foreach (var mark in marks.Where(m => m.Alert).OrderBy(m => m.From))
+            {
+                while (index < Points.Count - 1 && Points[index + 1].Dmi <= mark.From) index++;
+                Issue("警告", mark.Link ? "中间定位异常" : "首尾定位缺失",
+                    mark.Link ? $"{mark.Title}（里程 {mark.From:0.##}–{mark.To:0.##} 米）" : mark.Title + " · " + mark.Detail, Points[index]);
+            }
+        }
         public System.Drawing.Color DisplayColor;
         public readonly List<GpsDiagnosticPoint> Points = new List<GpsDiagnosticPoint>();
         public readonly List<GpsDiagnosticIssue> Issues = new List<GpsDiagnosticIssue>();

@@ -117,7 +117,7 @@ static class DiagnosticsTests
     $testSource = [IO.File]::ReadAllText($test).Replace('    static void Assert(', $syncStats.Value + "`n    static void Assert(")
     [IO.File]::WriteAllText($test, $testSource, [Text.UTF8Encoding]::new($true))
     $runner = Join-Path $temp 'DiagnosticsTests.exe'
-    & $csc /nologo /target:exe /platform:x64 /langversion:latest "/r:$reference" "/out:$runner" $test (Join-Path $root 'XRDataProcess/GpsDiagnostics.cs')
+    & $csc /nologo /target:exe /platform:x64 /langversion:latest "/r:$reference" "/out:$runner" $test (Join-Path $root 'XRDataProcess/GpsDiagnostics.cs') (Join-Path $root 'XRDataProcess/GpsCoverage.cs')
     if ($LASTEXITCODE) { throw '编译诊断测试失败' }
     & $runner $reference $temp $CustomerRoot
     if ($LASTEXITCODE) { throw 'GPS 轨迹诊断回归失败' }
