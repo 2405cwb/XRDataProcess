@@ -68,10 +68,20 @@ static class DiagnosticsTests
             "按编码器里程拆分跨界步长和不足百米的尾段");
         Assert(GpsDistanceBand.Level(5) == 0 && GpsDistanceBand.Level(-5.01) == 1 &&
             GpsDistanceBand.Level(-10) == 1 && GpsDistanceBand.Level(10.01) == 2, "偏差颜色分界");
+        var gap = GpsDiagnosticTrack.Read("插值", "GPS2Mile.txt", utc, true, new[] {
+            "120000000 107 30 0 0 0", "120001000 107 30.001 0 99 99",
+            "120002000 107 30.002 0 101 101", "120003000 107 30.003 0 194 194" });
+        gap.SetCoverage(new List<GpsCoverageMark> { new GpsCoverageMark { From = 0 }, new GpsCoverageMark { To = 194 },
+            new GpsCoverageMark { Link = true, From = 90, To = 110 } });
+        gap.BuildBands(null);
+        Assert(gap.Marks[2].HasInterpolation && gap.Bands.All(b => !b.PathsFor(false).Any()) &&
+            gap.Bands[0].PathsFor(true).Single().Last().SequenceEqual(gap.Bands[1].PathsFor(true).Single().First()) &&
+            gap.Points[1].BandDetail.Contains("估算坐标") && !gap.Points[0].BandDetail.Contains("估算坐标") &&
+            Math.Abs(gap.Bands.Sum(b => b.Length) - gap.Length) < 1e-7, "插值显隐、百米分界和实测点标识");
         var paused = GpsDiagnosticTrack.Read("暂停", "GPS2Mile.txt", utc, true, new[] {
             "120000000 107 30 0 98 2", "120010000 107 31 0 100 0" });
         paused.BuildBands(new HashSet<double> { 98 });
-        Assert(paused.Bands.Count == 1 && paused.Bands[0].Length == 2 && paused.Bands[0].Paths.Count == 0,
+        Assert(paused.Bands.Count == 1 && paused.Bands[0].Length == 2 && !paused.Bands[0].PathsFor(true).Any(),
             "暂停步长不累计跨段直线");
         string trigger = Path.Combine(args[1], "trigger.txt");
         var input = new GpsDiagnosticSource { Name = "trigger", HasSync = true, TriggerPath = trigger, SyncPath = trigger };

@@ -99,6 +99,15 @@ namespace XRDataProcess
             state.BringToFront();
         }
 
+        private bool showInterpolated;
+
+        public void SetInterpolation(bool show)
+        {
+            showInterpolated = show;
+            if (!show && selection?.Interpolated == true) selection = null;
+            SendTracks();
+        }
+
         public void SetTracks(IList<GpsDiagnosticTrack> visible, List<GpsCoverageMark> coverage = null)
         {
             tracks = visible;
@@ -123,7 +132,7 @@ namespace XRDataProcess
         private void SendSelection(bool center)
         {
             if (selection?.HasPosition == true)
-                Post(new { type = "locate", lng = selection.Lon, lat = selection.Lat, center, detail = selection.Band?.Detail, color = selection.Band?.Color });
+                Post(new { type = "locate", lng = selection.Lon, lat = selection.Lat, center, detail = selection.BandDetail, color = selection.Band?.Color });
         }
 
         private void SendTracks()
@@ -134,8 +143,8 @@ namespace XRDataProcess
                 color = ColorTranslator.ToHtml(track.DisplayColor),
                 segments = DisplaySegments(track)
             }).ToArray();
-            var bands = active?.Bands.Select(b => new { color = b.Color, paths = b.Paths }).ToArray();
-            Post(new { type = "tracks", tracks = data, marks, bands, summary = active?.BandSummary });
+            var bands = active?.Bands.Select(b => new { color = b.Color, paths = b.PathsFor(showInterpolated).ToArray() }).ToArray();
+            Post(new { type = "tracks", tracks = data, marks, showInterpolated, bands, summary = active?.BandSummary });
             SendSelection(false);
         }
 
@@ -203,7 +212,7 @@ namespace XRDataProcess
             foreach (var track in tracks)
                 foreach (var point in track.Points)
                 {
-                    if (point.HiddenOnMap) continue;
+                    if (point.HiddenOnMap && !(showInterpolated && track == active && point.Interpolated)) continue;
                     double dx = (lon - point.Lon) * scale;
                     double dy = lat - point.Lat;
                     double squared = dx * dx + dy * dy;

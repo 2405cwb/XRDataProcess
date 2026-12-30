@@ -86,7 +86,8 @@ namespace XRDataProcess
         public bool HasTime = true;
         public bool OutsideGps, AcrossGap;
         public GpsDistanceBand Band;
-        public bool BreakBefore, HiddenOnMap, BreakMapBefore;
+        public bool BreakBefore, HiddenOnMap, BreakMapBefore, Interpolated;
+        public string BandDetail => Interpolated ? "估算坐标 · " + Band?.Detail : Band?.Detail;
         public string Quality, Satellites, Origin;
         public override string ToString() => string.Format(
             "{0}   经度 {1:F7}   纬度 {2:F7}   高程 {3:F2} m   累计 {4:F2} m\r\n编码器 {5:F2} m   桩号 {6:F2}   第 {7} 行   定位质量 {8}   卫星 {9}\r\n采样间隔 {11:F3} s   相邻速度 {12:F1} km/h\r\n{10}",
@@ -107,7 +108,9 @@ namespace XRDataProcess
     {
         public double From, To, Length;
         public bool Estimated;
-        public readonly List<List<double[]>> Paths = new List<List<double[]>>();
+        private readonly List<(bool interpolated, List<double[]> path)> paths = new List<(bool, List<double[]>)>();
+        public IEnumerable<List<double[]>> PathsFor(bool showInterpolated) =>
+            paths.Where(p => showInterpolated || !p.interpolated).Select(p => p.path);
         public double Deviation => (Length - (To - From)) * 100 / (To - From);
         public static int Level(double percent) => Math.Abs(percent) <= 5 ? 0 : Math.Abs(percent) <= 10 ? 1 : 2;
         public string Color => Level(Deviation) == 0 ? "#087F76" : Level(Deviation) == 1 ? "#ED8500" : "#D12C37";
@@ -120,21 +123,24 @@ namespace XRDataProcess
             To = to;
             Length += length * (to - from) / step;
             if (pause) return;
+            bool interpolated = a.Interpolated || b.Interpolated;
             if (a.HiddenOnMap || b.HiddenOnMap || b.BreakMapBefore)
             {
                 Estimated = true;
-                return;
+                // 只展示缺口内已有的试算点，不跨首尾外推段或无点的断口连线。
+                if (!interpolated || (a.HiddenOnMap && !a.Interpolated) || (b.HiddenOnMap && !b.Interpolated)) return;
             }
             double[] Position(double dmi)
             {
                 double f = (dmi - start) / step;
                 return new[] { a.Lon + (b.Lon - a.Lon) * f, a.Lat + (b.Lat - a.Lat) * f };
             }
-            var path = Paths.LastOrDefault();
+            var last = paths.LastOrDefault();
+            var path = last.interpolated == interpolated ? last.path : null;
             if (path == null || path.Last()[0] != a.Lon || path.Last()[1] != a.Lat)
             {
                 path = new List<double[]> { Position(from) };
-                Paths.Add(path);
+                paths.Add((interpolated, path));
             }
             path.Add(to == b.Dmi.Value ? new[] { b.Lon, b.Lat } : Position(to));
         }
@@ -208,8 +214,10 @@ namespace XRDataProcess
                     split = true;
                     gap++;
                 }
-                point.HiddenOnMap = dmi < marks[0].From || dmi > marks[1].To ||
-                    (gap < marks.Count && dmi > marks[gap].From);
+                bool outside = dmi < marks[0].From || dmi > marks[1].To;
+                point.Interpolated = !outside && gap < marks.Count && dmi > marks[gap].From;
+                if (point.Interpolated) marks[gap].HasInterpolation = true;
+                point.HiddenOnMap = outside || point.Interpolated;
                 if (!point.HiddenOnMap)
                 {
                     point.BreakMapBefore = split;

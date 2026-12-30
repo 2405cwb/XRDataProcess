@@ -32,6 +32,7 @@ namespace XRDataProcess
         private readonly DataGridView comparisons = Grid("对比轨迹", "重合范围", "对齐点", "中位偏差 (m)", "P95 (m)", "最大 (m)", "最大偏差位置", "时间差 P95 (s)", "里程差 P95 (m)", "覆盖长度差 (m)");
         private readonly TextBox pointDetails = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
         private readonly Label status = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        private readonly CheckBox interpolation = new CheckBox { Text = "显示插值轨迹", AutoSize = true, Margin = new Padding(7, 6, 3, 0) };
         private readonly FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true };
         private bool busy, refreshing, updatingIssues;
         private List<GpsDiagnosticIssue> visibleIssues = new List<GpsDiagnosticIssue>();
@@ -77,6 +78,12 @@ namespace XRDataProcess
             AddButton("定位", LocateStation);
             station.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { LocateStation(); e.SuppressKeyPress = true; } };
             AddButton("导出", Export);
+            actions.Controls.Add(interpolation);
+            interpolation.CheckedChanged += (_, __) =>
+            {
+                onlineMap.SetInterpolation(interpolation.Checked);
+                plot.SetInterpolation(interpolation.Checked);
+            };
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 1, RowCount = 3 };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
@@ -472,6 +479,7 @@ namespace XRDataProcess
             var selected = layers.SelectedItem as GpsDiagnosticTrack;
             var marks = selected != null && visible.Contains(selected) ? selected.Marks : null;
             marks = marks ?? visible.LastOrDefault(t => t.Marks != null)?.Marks;
+            interpolation.Enabled = view.SelectedIndex <= 1 && marks?.Any(m => m.HasInterpolation) == true;
             bool showMap = view.SelectedIndex == 0;
             onlineMap.Visible = showMap;
             plot.Visible = !showMap;
@@ -500,7 +508,7 @@ namespace XRDataProcess
 
         private void ShowPoint(GpsDiagnosticTrack track, GpsDiagnosticPoint point)
         {
-            pointDetails.Text = (point.Band == null ? "" : point.Band.Detail + Environment.NewLine) + track.Name + "\r\n" + Relative(track.Source) + "\r\n" +
+            pointDetails.Text = (point.Band == null ? "" : point.BandDetail + Environment.NewLine) + track.Name + "\r\n" + Relative(track.Source) + "\r\n" +
                 (point.HasPosition ? point.ToString() : $"第 {point.Line} 行\r\n{point.Origin}");
         }
 

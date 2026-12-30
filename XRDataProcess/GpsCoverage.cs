@@ -7,7 +7,7 @@ namespace XRDataProcess
     {
         public double Lon, Lat, EndLon, EndLat, From, To, Meters;
         public string Title, Detail;
-        public bool Link;
+        public bool Link, HasInterpolation;
         public bool Alert => Link || Meters > 0.001;
 
         public static GpsCoverageMark Endpoint(bool start, double lon, double lat, double dmi, double station, double project)

@@ -30,6 +30,15 @@ namespace XRDataProcess
 
         public static Color TrackColor(int index) => Colors[index % Colors.Length];
 
+        private bool showInterpolated;
+
+        public void SetInterpolation(bool show)
+        {
+            showInterpolated = show;
+            if (!show && selection?.Interpolated == true) selection = null;
+            Invalidate();
+        }
+
         public void SetTracks(IList<GpsDiagnosticTrack> visible, int view, List<GpsCoverageMark> coverage = null)
         {
             tracks = visible;
@@ -71,7 +80,7 @@ namespace XRDataProcess
         public void Locate(GpsDiagnosticPoint point)
         {
             selection = point;
-            if (point != null && point.HasPosition && Coordinates(point, out double x, out double y))
+            if (point != null && point.HasPosition && Coordinates(point, out double x, out double y, true))
             {
                 centerX = x;
                 centerY = y;
@@ -79,9 +88,9 @@ namespace XRDataProcess
             Invalidate();
         }
 
-        private bool Coordinates(GpsDiagnosticPoint point, out double x, out double y)
+        private bool Coordinates(GpsDiagnosticPoint point, out double x, out double y, bool allowEstimate = false)
         {
-            if (mode == 0 && point.HiddenOnMap) { x = y = 0; return false; }
+            if (mode == 0 && point.HiddenOnMap && !(allowEstimate && showInterpolated && point.Interpolated)) { x = y = 0; return false; }
             switch (mode)
             {
                 case 1: x = (point.Time - origin).TotalSeconds; y = point.Distance; return point.HasTime;
@@ -143,7 +152,7 @@ namespace XRDataProcess
                 DrawBands(e.Graphics);
                 DrawCoverage(e.Graphics);
             }
-            if (selection != null && selection.HasPosition && Coordinates(selection, out double sx, out double sy))
+            if (selection != null && selection.HasPosition && Coordinates(selection, out double sx, out double sy, true))
             {
                 PointF p = Screen(sx, sy);
                 using (var pen = new Pen(Color.Firebrick, 2))
@@ -167,18 +176,18 @@ namespace XRDataProcess
             foreach (var band in active.Bands)
             {
                 using (var pen = new Pen(ColorTranslator.FromHtml(band.Color), 5) { LineJoin = LineJoin.Round })
-                    foreach (var path in band.Paths)
+                    foreach (var path in band.PathsFor(showInterpolated))
                         g.DrawLines(pen, path.Select(p => Screen(p[0] * longitudeScale, p[1])).ToArray());
             }
             foreach (var band in active.Bands.Skip(1))
             {
-                var first = band.Paths.FirstOrDefault()?.FirstOrDefault();
+                var first = band.PathsFor(showInterpolated).FirstOrDefault()?.FirstOrDefault();
                 if (first == null) continue;
                 var p = Screen(first[0] * longitudeScale, first[1]);
                 g.FillEllipse(Brushes.White, p.X - 3, p.Y - 3, 6, 6);
                 g.DrawEllipse(Pens.DarkSlateGray, p.X - 3, p.Y - 3, 6, 6);
             }
-            string detail = selection?.Band?.Detail ?? active.BandSummary;
+            string detail = selection?.BandDetail ?? active.BandSummary;
             float width = Math.Max(g.MeasureString(detail, Font).Width, g.MeasureString("100 米偏差    ● ≤5%    ● >5% 至 10%    ● >10%", Font).Width) + 36;
             legend = new RectangleF(Width - width - 12, 12, width, Font.Height * 2 + 24);
             if (marks.Any(m => legend.Contains(Screen(m.Lon * longitudeScale, m.Lat))))
@@ -209,7 +218,7 @@ namespace XRDataProcess
             {
                 var a = Screen(mark.Lon * longitudeScale, mark.Lat);
                 var b = mark.Link ? Screen(mark.EndLon * longitudeScale, mark.EndLat) : a;
-                if (mark.Link)
+                if (mark.Link && !(showInterpolated && mark.HasInterpolation))
                 {
                     g.DrawLine(halo, a, b);
                     g.DrawLine(dash, a, b);
@@ -271,7 +280,7 @@ namespace XRDataProcess
             foreach (var track in tracks)
                 foreach (var point in track.Points)
                 {
-                    if (!Coordinates(point, out double x, out double y)) continue;
+                    if (!Coordinates(point, out double x, out double y, track == active)) continue;
                     PointF p = Screen(x, y);
                     double distance = (p.X - e.X) * (p.X - e.X) + (p.Y - e.Y) * (p.Y - e.Y);
                     if (track == active && distance <= 36) distance -= 100;
