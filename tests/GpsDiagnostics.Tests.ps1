@@ -51,6 +51,14 @@ static class DiagnosticsTests
             }
         }
 
+        var utc = new DateTime(2026, 12, 20);
+        var joined = GpsDiagnosticTrack.Read("分段定位", "GPSInfo.txt", utc,
+            lines: new[] { "235959000 107 30 1", "000001000 107.00001 30 2" }, normalizedGps: true);
+        var matched = GpsDiagnosticTrack.Read("匹配", "GPS2Mile.txt", utc, true,
+            new[] { "235958000 107 30 1 0 0", "000000000 107 30 1 2 2" });
+        matched.CheckCoverage(joined);
+        Assert(joined.Points.Count == 2 && matched.Points[0].OutsideGps && !matched.Points[1].OutsideGps &&
+            !matched.Points[1].AcrossGap, "分段定位覆盖范围或跨日时间异常");
         string trigger = Path.Combine(args[1], "trigger.txt");
         var input = new GpsDiagnosticSource { Name = "trigger", HasSync = true, TriggerPath = trigger, SyncPath = trigger };
         DateTime dateKnown = new DateTime(2026, 11, 11);

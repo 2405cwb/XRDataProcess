@@ -299,7 +299,7 @@ namespace XRDataProcess
         {
             var result = run.Result;
             var output = new List<GpsDiagnosticTrack>();
-            string gpsPath = result.GpsSource == null ? run.RequestedGps : Path.Combine(root, result.GpsSource);
+            string gpsPath = result.Segmented ? result.GpsSource : result.GpsSource == null ? run.RequestedGps : Path.Combine(root, result.GpsSource);
             if (run.Outputs.TryGetValue("GPS2Mile.txt", out var lines))
                 output.Add(GpsDiagnosticTrack.Read(name + (result.Success ? " · GPS2Mile" : " · 校验未通过"),
                     "GPS2Mile.txt", project.GpsDiagnosticDate, true, lines));
@@ -307,6 +307,8 @@ namespace XRDataProcess
                 output.Add(GpsDiagnosticTrack.Read(name + " · 应急估算", "GPS2Mile.txt", project.GpsDiagnosticDate, true, estimated));
             if (output.Count == 0) output.Add(new GpsDiagnosticTrack { Name = name + " · 无成果" });
             var raw = originals.FirstOrDefault(t => !t.Mapped && string.Equals(t.Source, gpsPath, StringComparison.OrdinalIgnoreCase));
+            if (result.Segmented && run.Outputs.TryGetValue("GPSInfo.txt", out var fixes))
+                raw = GpsDiagnosticTrack.Read("分段定位", "GPSInfo.txt", project.GpsDiagnosticDate, lines: fixes, normalizedGps: true);
             if (raw != null)
                 foreach (var track in output.Where(t => t.Mapped && !t.Name.EndsWith("应急估算", StringComparison.Ordinal)))
                     track.CheckCoverage(raw);

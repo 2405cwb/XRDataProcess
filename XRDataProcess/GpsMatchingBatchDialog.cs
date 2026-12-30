@@ -28,6 +28,7 @@ namespace XRDataProcess
     {
         public string[] Rows;
         public bool Partial;
+        public bool Interrupted;
         public string Note;
 
         public string WriteToProject(string projectPath)
@@ -112,9 +113,10 @@ namespace XRDataProcess
         public bool NotStarted { get; set; }
         public string SyncSource { get; set; }
         public string GpsSource { get; set; }
+        internal bool Segmented;
         internal GpsEmergencyPlan EmergencyPlan { get; set; }
         internal GpsExceptionTrack ExceptionTrack;
-        internal void OfferExceptionTrack(string[] rows, double projectDmi, bool partial, string reason)
+        internal void OfferExceptionTrack(string[] rows, double projectDmi, bool partial, string reason, bool interrupted = false)
         {
             if (rows.Length < 2 || !(projectDmi > 0) || double.IsInfinity(projectDmi) ||
                 (ExceptionTrack != null && (partial || !ExceptionTrack.Partial))) return;
@@ -134,11 +136,12 @@ namespace XRDataProcess
             if (!hasMovement) return;
             string risk = partial
                 ? "这是部分轨迹，不代表工程全程；提交可能被退回。"
-                : "轨迹长度偏差超过 ±5%，提交可能被退回。";
+                : interrupted ? "中间定位异常，提交可能被退回。" : "轨迹长度偏差超过 ±5%，提交可能被退回。";
             ExceptionTrack = new GpsExceptionTrack
             {
                 Rows = rows,
                 Partial = partial,
+                Interrupted = interrupted,
                 Note = $"{reason}{Environment.NewLine}工程行驶里程 {projectDmi:F2} 米；轨迹覆盖累计里程 {first:F2} 至 {last:F2} 米（{last - first:F2} 米），共 {rows.Length} 条。{Environment.NewLine}同步来源：{SyncSource}；GPS 来源：{GpsSource}。{Environment.NewLine}{risk}{Environment.NewLine}确认后将写入工程 GPS2Mile.txt，原成果先备份；旧高精度结果将停用。写入不代表预检通过。"
             };
         }
@@ -491,7 +494,7 @@ namespace XRDataProcess
             var result = grid.CurrentRow?.Tag as GpsMatchingResult;
             if (running || result == null || result.Success || result.ExceptionTrack == null) return;
             var track = result.ExceptionTrack;
-            string problem = track.Partial ? "GPS 轨迹不完整。" : "GPS 轨迹长度和工程里程差得太多。";
+            string problem = track.Partial ? "GPS 轨迹不完整。" : track.Interrupted ? "GPS 中间定位异常，轨迹含估算坐标。" : "GPS 轨迹长度和工程里程差得太多。";
             using (var confirm = new Form { Text = "确认写入异常轨迹", StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog, ClientSize = new Size(420, 151),
                 MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Font, Padding = new Padding(12) })

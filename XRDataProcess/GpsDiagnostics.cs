@@ -135,7 +135,7 @@ namespace XRDataProcess
         }
 
         public static GpsDiagnosticTrack Read(string name, string path, DateTime date, bool mapped = false,
-            IEnumerable<string> lines = null, bool highAccuracy = false)
+            IEnumerable<string> lines = null, bool highAccuracy = false, bool normalizedGps = false)
         {
             var track = new GpsDiagnosticTrack { Name = name, Source = path, Mapped = mapped, diagnosticDate = date.Date };
             if (lines == null && !File.Exists(path))
@@ -151,10 +151,10 @@ namespace XRDataProcess
                 foreach (string line in lines ?? File.ReadLines(path))
                 {
                     track.RecordCount++;
-                    GpsDiagnosticPoint point = Parse(line, mapped, track.RecordCount, highAccuracy);
+                    GpsDiagnosticPoint point = Parse(line, mapped, track.RecordCount, highAccuracy, normalizedGps);
                     if (point == null)
                     {
-                        if (mapped || line.Contains("GGA") || line.Contains("FPD"))
+                        if (mapped || normalizedGps || line.Contains("GGA") || line.Contains("FPD"))
                             track.Issue("警告", "定位记录无法解析", path + "；首条坏记录见明细",
                                 new GpsDiagnosticPoint { Time = day, Line = track.RecordCount, Origin = line, HasPosition = false });
                         continue;
@@ -182,7 +182,7 @@ namespace XRDataProcess
             return track;
         }
 
-        private static GpsDiagnosticPoint Parse(string line, bool mapped, int row, bool highAccuracy)
+        private static GpsDiagnosticPoint Parse(string line, bool mapped, int row, bool highAccuracy, bool normalizedGps)
         {
             var point = new GpsDiagnosticPoint { Line = row, Origin = line };
             if (highAccuracy)
@@ -193,15 +193,18 @@ namespace XRDataProcess
                 point.Mile = mile;
                 point.HasTime = false;
             }
-            else if (mapped)
+            else if (mapped || normalizedGps)
             {
                 string[] f = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                if (f.Length < 6 || !TryClock(f[0], out point.Time) ||
+                if (f.Length < (mapped ? 6 : 4) || !TryClock(f[0], out point.Time) ||
                     !Number(f[1], out point.Lon) || !Number(f[2], out point.Lat) ||
-                    !Number(f[3], out point.Height) || !Number(f[4], out double dmi) ||
-                    !Number(f[5], out double mile)) return null;
-                point.Dmi = dmi;
-                point.Mile = mile;
+                    !Number(f[3], out point.Height)) return null;
+                if (mapped)
+                {
+                    if (!Number(f[4], out double dmi) || !Number(f[5], out double mile)) return null;
+                    point.Dmi = dmi;
+                    point.Mile = mile;
+                }
             }
             else
             {

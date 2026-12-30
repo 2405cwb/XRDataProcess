@@ -20,6 +20,8 @@ $parser = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/LineScanGp
 $recovery = [IO.File]::ReadAllText((Join-Path $workspace "XRDataProcess/GpsEmergencyRecovery.cs"))
 $recovery = $recovery.Substring($recovery.IndexOf("namespace XRDataProcess"))
 $parser = $parser.Substring($parser.IndexOf('namespace XRDataProcess'))
+$segments = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/GpsSegmentSource.cs'))
+$segments = $segments.Substring($segments.IndexOf('namespace XRDataProcess')).Replace('SingleProject.CalculateHaversineDistance','GpsPipelineProbe.CalculateHaversineDistance')
 $model = [IO.File]::ReadAllText((Join-Path $workspace 'XRDataProcess/GpsMatchingBatchDialog.cs'))
 $a = $model.IndexOf('    internal sealed class GpsMatchingRound')
 $b = $model.IndexOf('    // 同一窗口', $a)
@@ -75,6 +77,70 @@ $testCode = @'
 public static class LineScanParserTests {
     public static int Checks;
     private static void Check(bool ok, string message) { Checks++; if (!ok) throw new Exception(message); }
+    public static void VerifySegments(string root)
+    {
+        foreach (string mode in new[] { "missing", "full-donor", "offset-donor", "bad-fix", "joined", "spike", "length-fail" })
+        {
+            string project = Path.Combine(root, mode);
+            string road = Directory.CreateDirectory(Path.Combine(project, "RoadImg", "SYN")).FullName;
+            string other = Directory.CreateDirectory(Path.Combine(project, "IRIMTD", "SYN0")).FullName;
+            var start = new DateTime(2026, 11, 1, 7, 0, 0);
+            var triggers = new List<string>();
+            var gps = new List<string>();
+            var donor = new List<string>();
+            for (int i = 0; i <= 100; i++)
+            {
+                triggers.Add(string.Format(CultureInfo.InvariantCulture, "%XRC,{0:X8},{1:HHmmssfff},{2:X8},0,0,0",
+                    i, start.AddSeconds(i), i * 2000));
+                double lat = 20 + i * 0.00108 * (mode == "length-fail" ? 1.1 : 1);
+                Func<double, string> fix = v => string.Format(CultureInfo.InvariantCulture,
+                    "$GPGGA,{0:HHmmss}.00,30{1:00.00000},N,10321.10000,E,1,09,0.96,545.4,M,-29.9,M,,*74",
+                    start.AddSeconds(i), v);
+                if (mode == "spike") gps.Add(fix(lat + (i == 40 ? 0.1 : 0)));
+                else if (i <= 30 || i >= 60) gps.Add(fix(lat));
+                if (mode != "missing" && (mode == "full-donor" || (i >= 25 && i <= 65)))
+                {
+                    string line = fix(lat + (mode == "offset-donor" ? 0.1 : 0));
+                    donor.Add(mode == "bad-fix" ? line.Replace(",1,09,", ",0,09,") : line);
+                }
+            }
+            File.WriteAllLines(Path.Combine(road, "trigger.txt"), triggers);
+            File.WriteAllLines(Path.Combine(road, "gps.txt"), gps);
+            if (donor.Count > 0) File.WriteAllLines(Path.Combine(other, "gps.txt"), donor);
+            var probe = new GpsPipelineProbe(project);
+            probe._Setting.equipType = 1;
+            probe._ProjectInfo._DataDate = "20261101";
+            probe._ProjectInfo._EndDmi = 200;
+            var result = probe.MappingGPS2MileAsync().GetAwaiter().GetResult();
+            if (mode == "missing")
+            {
+                Check(result.ExceptionTrack != null && result.ExceptionTrack.Interrupted, "missing confirmation");
+                Check(result.ExceptionTrack.Note.Contains("有效区间 140.00 米"), "wrong valid length");
+            }
+            bool pass = mode == "full-donor" || mode == "joined" || mode == "spike";
+            Check(result.Success == pass, mode + ": wrong verdict");
+            if (pass)
+            {
+                Check(result.GpsSource.Contains("分段") && result.GpsSource.Contains("IRIMTD"), "missing donor");
+                Check(File.ReadAllLines(Path.Combine(project, "GPSInfo.txt")).Length == 101, "missing measured fixes");
+                Check(File.ReadAllLines(Path.Combine(project, "GPS2Mile.txt"))[40].Contains("30.3340533"), "wrong coordinate");
+            }
+            else
+            {
+                Check(result.ExceptionTrack != null && result.ExceptionTrack.Note.Contains("中断") &&
+                    result.ExceptionTrack.Note.Contains("60.00 米") && result.ExceptionTrack.Note.Contains("30.00%"),
+                    mode + ": missing review data");
+                Check(!File.Exists(Path.Combine(project, "GPS2Mile.txt")), "unapproved output");
+                if (mode == "missing")
+                {
+                    result.ExceptionTrack.WriteToProject(project);
+                    Check(!result.Success && File.ReadAllText(Path.Combine(project, "GenerateGPSMessage.txt")).Contains("需人工复核"),
+                        "manual write lost risk notice");
+                }
+            }
+        }
+    }
+
     public static void VerifyProjectLength(string root)
     {
         foreach (string scenario in new[] { "normal", "parked", "length-over", "length-under", "gap", "offset", "head-uncovered", "tail-uncovered", "head-filled", "tail-filled", "detour", "unmarked-jump", "detour-over" })
@@ -204,7 +270,7 @@ public static class LineScanParserTests {
     }
 }
 '@
-Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $recovery + $testCode)
+Add-Type -TypeDefinition ($head + $body + $distance + '}' + $classes + $model + $parser + $recovery + $segments + $testCode)
 [LineScanParserTests]::Run()
 Write-Output ('Parser checks passed: ' + [LineScanParserTests]::Checks)
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('XR-LineScanGps-' + [guid]::NewGuid().ToString('N'))
@@ -304,6 +370,8 @@ try {
         Write-Output ('Customer mapping rows: ' + $mapping.Count + '; first trigger: ' + $mapping[1] + '; last: ' + $mapping[-1])
     }
     [LineScanParserTests]::VerifyProjectLength($tempRoot)
+    [LineScanParserTests]::VerifySegments($tempRoot)
+    Write-Output "GPS segment checks passed: $([LineScanParserTests]::Checks)"
     'Project ±5%, parked drift, time offset and uncovered endpoints: PASS'
     if ($MileageCaseRoot) {
         foreach ($case in @(@('C771',534,0,$false),@('C998',652,327,$true),@('CF07',94,48,$true))) {

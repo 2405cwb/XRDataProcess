@@ -10152,8 +10152,7 @@ namespace XRDataProcess
         /// 文件格式：
         /// UTC时间 经度 纬度 高程 里程 桩号
         /// </summary>
-        /// <param name="gpsfile"></param>
-        private bool GetGPSMileMapping(string gps_fname, HashSet<double> pauseStarts, out int matchedRows, out string[] partialTrack, out string[] clippedSync)
+        private bool GetGPSMileMapping(GpsSegmentSource track, HashSet<double> pauseStarts, out int matchedRows, out string[] partialTrack, out string[] clippedSync)
         {
             clippedSync = null;
             matchedRows = 0;
@@ -10163,81 +10162,17 @@ namespace XRDataProcess
             int minute = 0;
             double second = 0;
 
-            //解析GPS数据
-            var GPSInfoList = new List<GPSInfo>();
+            track.Read();
+            var GPSInfoList = track.Points;
             var GPSMileList = new List<MapGPSMile>();
-            List<string> GPSInfoStrs = new List<string>();
-            string[] gps_strs = File.ReadAllLines(gps_fname);
-            int gps_len = gps_strs.Length;
-            double elevation = 0;
-            for (i = 0; i < gps_len; ++i)
-            {
-   
-                GPSInfo tgpsinfo = new GPSInfo(gps_strs[i]);
-
-                if (tgpsinfo._IsOK)
-                {
-                    if (tgpsinfo._elevation < 0)
-                    {
-
-                    }
-                    if (tgpsinfo._elevation != 0)
-                    {
-                        elevation = tgpsinfo._elevation;
-                    }
-                    if (GPSInfoList.Count > 0)
-                    {
-                        if (tgpsinfo._utctime != GPSInfoList[GPSInfoList.Count - 1]._utctime)
-                        {
-                            GPSInfoList.Add(tgpsinfo);
-                            GPSInfoStrs.Add(tgpsinfo.ToString());
-                        }
-                        if (tgpsinfo._utctime == GPSInfoList[GPSInfoList.Count - 1]._utctime)
-                        {
-                            //高程
-                            if (GPSInfoList[GPSInfoList.Count - 1]._elevation == 0)
-                            {
-                                GPSInfoList[GPSInfoList.Count - 1]._elevation = elevation;
-                            }
-
-                        }
-                    }
-                    else
-                    {
-                        GPSInfoList.Add(tgpsinfo);
-                        GPSInfoStrs.Add(tgpsinfo.ToString());
-                    }
-                    //if (tgpsinfo.ToString()== "034629000 103.7594128 27.0869155 0.00")
-                    //{
-
-                    //}
-                }
-            }
-            gps_len = GPSInfoList.Count;
+            int gps_len = GPSInfoList.Count;
             if (gps_len < 5)
             {
-                ReportGpsMatchingIssue(string.Format("GPS 定位记录不足：解析并按时间去重后仅 {0} 条，至少需要 5 条。文件：{1}", gps_len, gps_fname));
+                ReportGpsMatchingIssue(string.Format("GPS 定位记录不足：解析并按时间去重后仅 {0} 条，至少需要 5 条。文件：{1}", gps_len, track.Path));
                 return false;
             }
-            else
-            {
-                File.WriteAllLines(GpsMatchOutput("GPSInfo.txt"), GPSInfoStrs.ToArray());
-            }
-
-            // 跨天的时候，日期要加1
-            System.TimeSpan t2;
-            for (i = 1; i < gps_len; ++i)
-            {
-                t2 = GPSInfoList[i]._utctime - GPSInfoList[i - 1]._utctime;
-                if (t2.TotalSeconds < -72000.0f)
-                {
-                    break;
-                }
-            }
-            for (; i < gps_len; ++i)
-            {
-                GPSInfoList[i]._utctime = GPSInfoList[i]._utctime.AddDays(1);
-            }
+            foreach (string repair in track.Repairs) ReportGpsMatchingIssue(repair);
+            File.WriteAllLines(GpsMatchOutput("GPSInfo.txt"), track.OutputLines);
 
             string utc_dmi_fname = GpsMatchOutput("GPSTime2Dmi.txt");
             string[] utc_dmi_strs = File.ReadAllLines(utc_dmi_fname);
@@ -10340,6 +10275,7 @@ namespace XRDataProcess
                 // 时间范围完全分离时禁止用首末两点整段外推；只生成候选，等待批次级用户确认。
                 _gpsMatchingResult.TimeMismatchDetected = true;
                 string reason;
+                if (track.Repairs.Count > 0) return false;
                 var plan = GpsEmergencyRecovery.Fit(GPSInfoList, GPSMileList, out reason);
                 _gpsMatchingResult.EmergencyPlan = plan;
                 ReportGpsMatchingIssue("同步时间与 GPS 时间不重合，疑似设备授时异常。");
@@ -10347,7 +10283,7 @@ namespace XRDataProcess
                 else
                 {
                     plan.PauseStarts = pauseStarts;
-                    plan.SourceHashes[gps_fname] = GpsEmergencyPlan.Hash(gps_fname);
+                    plan.SourceHashes[track.Path] = GpsEmergencyPlan.Hash(track.Path);
                     foreach (var input in _gpsSyncInputs) plan.SourceHashes[input] = GpsEmergencyPlan.Hash(input);
                     ReportGpsMatchingIssue(string.Format("时间偏移 {0:F3} 秒，路程拟合均方根误差 {1:F2} 米，最大误差 {2:F2} 米。拟合误差不代表定位精度。", plan.OffsetSeconds, plan.RmsMeters, plan.MaxMeters));
                 }
@@ -10358,7 +10294,7 @@ namespace XRDataProcess
                 ReportGpsMatchingIssue("有效同步记录不足，无法计算轨迹。");
                 return false;
             }
-            // 先按原时间插值。仅允许连续覆盖区间两端缺测，不跨越中间断点。
+            // 按同步时间生成候选；中间断点单独复核，异常候选不能直接发布。
             int first = -1, last = -1;
             for (i = 0; i < utc_dmi_len; ++i)
             {
@@ -10389,6 +10325,12 @@ namespace XRDataProcess
                 last = i;
             }
 
+            track.Inspect(GPSMileList, first, last, pauseStarts, endDmi);
+            if (track.Review != null)
+            {
+                ReportGpsMatchingIssue(track.Review);
+                foreach (string interval in track.Intervals) ReportGpsMatchingIssue(interval);
+            }
             if (first != 0 || last != utc_dmi_len - 1)
             {
                 string note;
@@ -10586,18 +10528,20 @@ namespace XRDataProcess
                     var pauseStarts = new HashSet<double>();
                     if (!TryGpsSync(kind, result, out var round, pauseStarts, triggerPath)) continue;
                     anySync = true;
-                    foreach (string gpsFile in gpsPaths)
+                    var sources = gpsPaths.Select(path => new GpsSegmentSource { Path = path, Name = GpsMatchSourcePath(path) });
+                    foreach (var track in GpsSegmentSource.Candidates(sources))
                     {
                         result.TimeMismatchDetected = false;
                         result.EmergencyPlan = null;
-                        result.GpsSource = GpsMatchSourcePath(gpsFile);
+                        result.GpsSource = track.Name;
+                        result.Segmented = track.Repairs.Count != 0;
                         var attempt = new GpsMatchingAttempt { Source = result.GpsSource };
                         round.Attempts.Add(attempt);
                         File.Delete(GpsMatchOutput("GPSInfo.txt"));
                         File.Delete(GpsMatchOutput("GPS2Mile.txt"));
                         bool matched;
                         result.AttemptNotes = attempt.Notes;
-                        try { matched = TryMatchGpsCandidate(result, gpsFile, pauseStarts); }
+                        try { matched = TryMatchGpsCandidate(result, track, pauseStarts); }
                         finally { result.AttemptNotes = null; }
                         if (matched)
                         {
@@ -10625,6 +10569,7 @@ namespace XRDataProcess
             {
                 result.SyncSource = emergencySync;
                 result.GpsSource = emergencyGps;
+                result.Segmented = false;
                 _gpsSyncInputs = emergencyInputs;
                 result.SelectedAttempt = emergencyAttempt;
                 return;
@@ -10633,16 +10578,16 @@ namespace XRDataProcess
                 : "没有可用的时间—里程同步来源，请检查触发记录。");
         }
 
-        private bool TryMatchGpsCandidate(GpsMatchingResult result, string gpsFile, HashSet<double> pauseStarts)
+        private bool TryMatchGpsCandidate(GpsMatchingResult result, GpsSegmentSource track, HashSet<double> pauseStarts)
         {
             int matchedRows;
             string lengthCheck;
             try
             {
-                if (!GetGPSMileMapping(gpsFile, pauseStarts, out matchedRows, out var partialTrack, out var clippedSync))
+                if (!GetGPSMileMapping(track, pauseStarts, out matchedRows, out var partialTrack, out var clippedSync))
                 {
                     if (partialTrack != null)
-                        result.OfferExceptionTrack(partialTrack, _ProjectInfo._EndDmi, true, "工程首尾缺少 GPS 定位，未覆盖区间没有外推。");
+                        result.OfferExceptionTrack(partialTrack, _ProjectInfo._EndDmi, true, "工程首尾缺少 GPS 定位，未覆盖区间没有外推。" + track.Review);
                     if (result.AttemptNotes.Count == 0) result.AddDetail("无法完成时间与里程匹配。");
                     return false;
                 }
@@ -10650,7 +10595,13 @@ namespace XRDataProcess
                 {
                     result.AddDetail(lengthCheck);
                     if (lengthCheck.StartsWith("工程里程校验未通过：", StringComparison.Ordinal))
-                        result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck);
+                        result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck + track.Review, track.NeedsReview);
+                    return false;
+                }
+                if (track.NeedsReview)
+                {
+                    result.AddDetail(lengthCheck);
+                    result.OfferExceptionTrack(File.ReadAllLines(GpsMatchOutput("GPS2Mile.txt")), _ProjectInfo._EndDmi, false, lengthCheck + track.Review, true);
                     return false;
                 }
                 if (clippedSync != null)
@@ -10662,7 +10613,11 @@ namespace XRDataProcess
                 return false;
             }
             string lengthMessage = string.Format("同步来源：{0}；GPS 来源：{1}；{2}", result.SyncSource, result.GpsSource, lengthCheck);
-            File.WriteAllLines(GpsMatchOutput("GenerateGPSMessage.txt"), new[] { lengthMessage });
+            var messages = new List<string> { lengthMessage };
+            messages.AddRange(track.Repairs);
+            if (track.Review != null) messages.Add(track.Review);
+            messages.AddRange(track.Intervals);
+            File.WriteAllLines(GpsMatchOutput("GenerateGPSMessage.txt"), messages);
             result.LengthCheck = lengthCheck;
             result.MatchedRows = matchedRows;
             result.ExceptionTrack = null;
